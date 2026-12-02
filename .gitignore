@@ -26,11 +26,15 @@ htmlcov/
 !/corpus/minimized/.gitkeep
 /corpus/queue/*
 !/corpus/queue/.gitkeep
+/corpus_*/
 /runs/
 /logs/
 *.pdf
+*.sarif
+*_junit.xml
+gemma3_4b.xml
 /aifuzzer_report.md
-/regression_suite.json
+/regression_suite*.json
 report_*.md
 /models/
 docs/ENTERPRISE_IMPLEMENTATION_PLAN.md

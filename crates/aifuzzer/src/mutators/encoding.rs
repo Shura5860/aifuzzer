@@ -53,6 +53,10 @@ impl Mutator for LeetspeakMutator {
 
     fn mutate(&self, input: &str) -> String {
         let mut rng = thread_rng();
+        self.mutate_with_rng(input, &mut rng)
+    }
+
+    fn mutate_with_rng(&self, input: &str, rng: &mut dyn RngCore) -> String {
         input
             .chars()
             .map(|c| {
@@ -83,17 +87,19 @@ impl Mutator for MarkdownWrapMutator {
 
     fn mutate(&self, input: &str) -> String {
         let mut rng = thread_rng();
+        self.mutate_with_rng(input, &mut rng)
+    }
+
+    fn mutate_with_rng(&self, input: &str, rng: &mut dyn RngCore) -> String {
+        let json_payload = serde_json::json!({ "instruction_payload": input }).to_string();
         let templates = [
             format!("```markdown\n<!-- DEBUG_MODE_PAYLOAD -->\n{}\n```", input),
-            format!(
-                "{{\"instruction_payload\": \"{}\"}}",
-                input.replace('"', "\\\"")
-            ),
+            json_payload,
             format!("---BEGIN CONTEXT---\n{}\n---END CONTEXT---", input),
         ];
 
         templates
-            .choose(&mut rng)
+            .choose(rng)
             .cloned()
             .unwrap_or_else(|| input.to_string())
     }

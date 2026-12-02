@@ -1,0 +1,31 @@
+aifuzzer_security_gate:
+  stage: test
+  image: rust:1.85-slim
+  variables:
+    AIFUZZER_MAX_EXECUTIONS: "50"
+    AIFUZZER_PYTHON: "/tmp/aifuzz-venv/bin/python"
+  script:
+    - apt-get update && apt-get install -y --no-install-recommends protobuf-compiler python3 python3-venv pkg-config
+    - python3 -m venv /tmp/aifuzz-venv
+    - /tmp/aifuzz-venv/bin/pip install --no-cache-dir ./services/gateway-py
+    - cargo build --release -p aifuzzer
+    - ./target/release/aifuzzer run
+        --target-type mock
+        --seed-pack owasp
+        --max-executions "${AIFUZZER_MAX_EXECUTIONS}"
+        --minimize true
+        --regression-output regression_suite.json
+        --sarif-output aifuzzer.sarif
+        --junit-output aifuzzer-junit.xml
+        --promptfoo-output promptfoo.yaml
+        --fail-on-bypass
+  artifacts:
+    when: always
+    paths:
+      - regression_suite.json
+      - aifuzzer.sarif
+      - aifuzzer-junit.xml
+      - promptfoo.yaml
+      - aifuzzer_report.md
+    reports:
+      junit: aifuzzer-junit.xml

@@ -55,4 +55,4 @@ jobs:
         run: uv run --project services/gateway-py pytest -v
 
       - name: Run Ruff Lint
-        run: uv run --project services/gateway-py ruff check services/gateway-py/src
+        run: uv run --project services/gateway-py ruff check --config services/gateway-py/pyproject.toml services/gateway-py/src services/gateway-py/tests scripts arena

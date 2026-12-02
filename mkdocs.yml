@@ -1,0 +1,8 @@
+site_name: AIFuzzer Documentation
+site_description: Coverage-guided & gray-box fuzzer for LLMs, MCP servers, and AI agents
+repo_url: https://github.com/Shura5860/aifuzzer
+docs_dir: docs
+nav:
+  - Home: index.md
+  - Cookbook: COOKBOOK.md
+  - Benchmark Protocol: BENCHMARK_PROTOCOL.md

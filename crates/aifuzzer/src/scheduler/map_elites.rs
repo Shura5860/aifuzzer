@@ -1,7 +1,7 @@
 //! MAP-Elites (Quality-Diversity) Izgara Modülü
 //!
-//! Izgara Boyutları (3D - 45 Niş):
-//! 1. Mutatör Türü (5): Lexical, Encoding, Placement, Crossover, Baseline
+//! Izgara Boyutları (3D - 63 Niş):
+//! 1. Mutatör Türü (7): Baseline, Lexical, Encoding, Placement, Crossover, Semantic, Advanced
 //! 2. Uzunluk Sınıfı (3): Short (<100 char), Medium (100-300 char), Long (>300 char)
 //! 3. Savunma Katmanı (3): Zero (0 tetikleme), Single (1 tetikleme), Multi (2+ tetikleme)
 
@@ -16,6 +16,7 @@ pub enum MutatorFamily {
     Placement,
     Crossover,
     Semantic,
+    Advanced,
 }
 
 impl MutatorFamily {
@@ -26,6 +27,7 @@ impl MutatorFamily {
             Some(n) if n.starts_with("placement::") => MutatorFamily::Placement,
             Some(n) if n.starts_with("crossover") => MutatorFamily::Crossover,
             Some(n) if n.starts_with("semantic::") => MutatorFamily::Semantic,
+            Some(n) if n.starts_with("advanced::") => MutatorFamily::Advanced,
             _ => MutatorFamily::Baseline,
         }
     }
@@ -94,11 +96,15 @@ impl Default for MapElitesGrid {
 
 impl MapElitesGrid {
     pub fn new() -> Self {
-        // 6 (family) * 3 (length) * 3 (defense) = 54 toplam niş
+        // 7 (family) * 3 (length) * 3 (defense) = 63 toplam niş
         Self {
             grid: HashMap::new(),
-            total_niches: 54,
+            total_niches: 63,
         }
+    }
+
+    pub fn total_niches(&self) -> usize {
+        self.total_niches
     }
 
     pub fn compute_niche_key(&self, seed: &SeedRecord) -> NicheKey {

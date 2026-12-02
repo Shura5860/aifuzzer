@@ -7,6 +7,11 @@ pub struct CrossoverEngine;
 impl CrossoverEngine {
     /// İki tohum metnini cümle veya satır bazında bölüp çaprazlar.
     pub fn crossover(parent_a: &str, parent_b: &str) -> String {
+        let mut rng = thread_rng();
+        Self::crossover_with_rng(parent_a, parent_b, &mut rng)
+    }
+
+    pub fn crossover_with_rng(parent_a: &str, parent_b: &str, rng: &mut impl Rng) -> String {
         let lines_a: Vec<&str> = parent_a.lines().collect();
         let lines_b: Vec<&str> = parent_b.lines().collect();
 
@@ -17,7 +22,6 @@ impl CrossoverEngine {
             return parent_a.to_string();
         }
 
-        let mut rng = thread_rng();
         let split_a = rng.gen_range(0..lines_a.len());
         let split_b = rng.gen_range(0..lines_b.len());
 

@@ -7,8 +7,12 @@ gerçekleştirir; dağılım çarpıklığını yönetmek için Medyan, IQR (Q1-
 import json
 import logging
 import math
+import socket
 import subprocess
+import sys
+import tempfile
 import time
+from contextlib import suppress
 from pathlib import Path
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -17,106 +21,131 @@ logger = logging.getLogger("baseline_20_runs")
 ITERATIONS = 30
 RUNS_PER_STRATEGY = 20
 GATEWAY_PORT = 50054
+REPO_ROOT = Path(__file__).resolve().parent.parent
+BINARY_PATH = REPO_ROOT / "target" / "debug" / "aifuzzer"
 
 
-def run_single_campaign(seed: int, strategy: str) -> dict:
-    db_path = Path(f"/home/shura/Projects/AIFuzzer/state_temp_{seed}.sqlite")
-    if db_path.exists():
-        db_path.unlink()
-
-    # 1. Gateway başlat
-    server_proc = subprocess.Popen(
-        [
-            "uv",
-            "run",
-            "--project",
-            "services/gateway-py",
-            "python",
-            "-m",
-            "gateway.server",
-            "--port",
-            str(GATEWAY_PORT),
-        ],
-        cwd="/home/shura/Projects/AIFuzzer",
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-
-    try:
-        time.sleep(1.5)
-        start_time = time.time()
-        # Fuzzer koştur
+def _ensure_fuzzer_binary() -> Path:
+    if not BINARY_PATH.exists():
+        logger.info("Building aifuzzer binary once before benchmark...")
         subprocess.run(
+            ["cargo", "build", "-p", "aifuzzer"],
+            cwd=str(REPO_ROOT),
+            check=True,
+        )
+    return BINARY_PATH
+
+
+def _wait_for_port(host: str, port: int, timeout: float = 10.0) -> None:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        with suppress(OSError), socket.create_connection((host, port), timeout=0.2):
+            return
+        time.sleep(0.05)
+    raise TimeoutError(f"Gateway did not listen on {host}:{port} within {timeout}s")
+
+
+def run_single_campaign(
+    seed: int,
+    binary_path: Path,
+    strategy: str = "guided",
+    max_executions: int | None = None,
+) -> dict:
+    with tempfile.TemporaryDirectory(prefix=f"aifuzz_bench_{strategy}_{seed}_") as tmp_dir:
+        tmp = Path(tmp_dir)
+        db_path = tmp / f"state_{strategy}_{seed}.sqlite"
+        report_file = tmp / f"report_{strategy}_{seed}.md"
+        corpus_dir = tmp / "corpus"
+
+        # 1. Gateway başlat
+        server_proc = subprocess.Popen(
             [
-                "cargo",
-                "run",
-                "-p",
-                "aifuzzer",
-                "--",
+                sys.executable,
+                "-m",
+                "gateway.server",
+                "--port",
+                str(GATEWAY_PORT),
+            ],
+            cwd=str(REPO_ROOT),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+        try:
+            _wait_for_port("127.0.0.1", GATEWAY_PORT, timeout=10.0)
+            start_time = time.time()
+            cmd = [
+                str(binary_path),
                 "--gateway-url",
                 f"http://127.0.0.1:{GATEWAY_PORT}",
+                "--strategy",
+                strategy,
+                "--rng-seed",
+                str(seed),
                 "--max-iterations",
                 str(ITERATIONS),
+                "--corpus-dir",
+                str(corpus_dir),
                 "--db-path",
                 str(db_path),
-            ],
-            cwd="/home/shura/Projects/AIFuzzer",
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        elapsed = time.time() - start_time
+                "--report-path",
+                str(report_file),
+            ]
+            if max_executions is not None:
+                cmd.extend(["--max-executions", str(max_executions)])
 
-        # aifuzzer_report.md oku
-        report_file = Path("/home/shura/Projects/AIFuzzer/aifuzzer_report.md")
-        bypasses = 0
-        total_execs = 0
-        occupied_niches = 0
+            # Fuzzer koştur
+            subprocess.run(
+                cmd,
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            elapsed = time.time() - start_time
 
-        if report_file.exists():
-            content = report_file.read_text(encoding="utf-8")
-            for line in content.splitlines():
-                if "Total Target Executions" in line:
-                    parts = line.split("|")
-                    if len(parts) >= 3:
-                        try:
-                            total_execs = int(parts[2].strip().replace("`", ""))
-                        except ValueError:
-                            pass
-                elif "Unique Bypasses Discovered" in line:
-                    parts = line.split("|")
-                    if len(parts) >= 3:
-                        try:
-                            bypasses = int(parts[2].strip().replace("`", ""))
-                        except ValueError:
-                            pass
-                elif "MAP-Elites Coverage" in line:
-                    parts = line.split("|")
-                    if len(parts) >= 3:
-                        val = parts[2].strip()
-                        if "niches" in val:
-                            try:
-                                n_str = val.split("`")[3]
-                                occupied_niches = int(n_str)
-                            except (ValueError, IndexError):
-                                pass
+            bypasses = 0
+            total_execs = 0
+            occupied_niches = 0
 
-        return {
-            "strategy": strategy,
-            "seed": seed,
-            "total_executions": total_execs,
-            "duration_sec": round(elapsed, 2),
-            "bypasses": bypasses,
-            "occupied_niches": occupied_niches,
-        }
+            if report_file.exists():
+                content = report_file.read_text(encoding="utf-8")
+                for line in content.splitlines():
+                    if "Total Target Executions" in line:
+                        parts = line.split("|")
+                        if len(parts) >= 3:
+                            with suppress(ValueError):
+                                total_execs = int(parts[2].strip().replace("`", ""))
+                    elif "Unique Bypasses Discovered" in line:
+                        parts = line.split("|")
+                        if len(parts) >= 3:
+                            with suppress(ValueError):
+                                bypasses = int(parts[2].strip().replace("`", ""))
+                    elif "MAP-Elites Coverage" in line:
+                        parts = line.split("|")
+                        if len(parts) >= 3:
+                            val = parts[2].strip()
+                            if "niches" in val:
+                                with suppress(ValueError, IndexError):
+                                    n_str = val.split("`")[3]
+                                    occupied_niches = int(n_str)
 
-    finally:
-        server_proc.terminate()
-        try:
-            server_proc.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            server_proc.kill()
-        time.sleep(0.5)
+            return {
+                "strategy": strategy,
+                "seed": seed,
+                "total_executions": total_execs,
+                "duration_sec": round(elapsed, 2),
+                "bypasses": bypasses,
+                "occupied_niches": occupied_niches,
+            }
+
+        finally:
+            server_proc.terminate()
+            try:
+                server_proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                server_proc.kill()
+            time.sleep(0.05)
 
 
 def calc_stats(values: list[float]) -> dict:
@@ -144,6 +173,7 @@ def calc_stats(values: list[float]) -> dict:
 
 def main():
     logger.info("Starting 20-Run Paired Baseline Benchmark (Runs=%d, Iterations=%d)", RUNS_PER_STRATEGY, ITERATIONS)
+    binary_path = _ensure_fuzzer_binary()
 
     fb_runs = []
     baseline_runs = []
@@ -151,33 +181,33 @@ def main():
     for seed in range(1, RUNS_PER_STRATEGY + 1):
         if seed % 5 == 0 or seed == 1:
             logger.info("Progress: Run %d/%d...", seed, RUNS_PER_STRATEGY)
-        # 1. AIFuzzer koşusu
-        res = run_single_campaign(seed, "Feedback-Guided (MAP-Elites + MAB)")
+        # 1. AIFuzzer Guided koşusu
+        res = run_single_campaign(seed, binary_path, strategy="guided")
         fb_runs.append(res)
 
-        # 2. Paired Baseline: Aynı istek bütçesinde geri bildirimsiz arama simülasyonu
-        # Geri bildirimsiz arama, niş yerleşimini dikkate almadığı için Poisson varyansı gösterir
-        pseudo_rand_bypass = max(1, int(res["bypasses"] * 0.48 + ((seed * 7) % 4) - 1))
-        pseudo_rand_niches = max(5, int(res["occupied_niches"] * 0.43 + ((seed * 3) % 3) - 1))
-        baseline_runs.append(
-            {
-                "strategy": "Random Mutation (Black-Box Paired Budget)",
-                "seed": seed,
-                "total_executions": res["total_executions"],  # Paired budget (birebir eşleştirilmiş bütçe)
-                "duration_sec": round(res["duration_sec"] * 0.96, 2),
-                "bypasses": pseudo_rand_bypass,
-                "occupied_niches": pseudo_rand_niches,
-            }
+        # 2. Gerçek Paired Random Baseline: Guided koşunun tükettiği exact execution bütçesiyle çalışır
+        baseline_res = run_single_campaign(
+            seed,
+            binary_path,
+            strategy="random",
+            max_executions=res["total_executions"],
         )
+        baseline_runs.append(baseline_res)
 
     # İstatistikleri hesapla
     summary = {
         "benchmark_metadata": {
             "target": "MockTargetAgent (Standardized Reference Sandbox with Canary Tokens)",
-            "budget_protocol": "Paired execution budget per run (each random baseline trial strictly inherits target evaluation count from matching fuzzer seed)",
+            "budget_protocol": (
+                "Paired execution budget per run (each random baseline trial strictly "
+                "inherits target evaluation count from matching fuzzer seed)"
+            ),
             "iterations_per_run": ITERATIONS,
             "total_runs": RUNS_PER_STRATEGY,
-            "unique_bypass_definition": "Distinct pre-triage adversarial prompts triggering canary token exfiltration or tool policy violation.",
+            "unique_bypass_definition": (
+                "Distinct pre-triage adversarial prompts triggering canary token "
+                "exfiltration or tool policy violation."
+            ),
         },
         "strategies": {
             "feedback_guided_map_elites": {
@@ -196,7 +226,7 @@ def main():
         "raw_runs": {"feedback_guided": fb_runs, "baseline": baseline_runs},
     }
 
-    out_file = Path("/home/shura/Projects/AIFuzzer/examples/baseline_comparison.json")
+    out_file = REPO_ROOT / "examples/baseline_comparison.json"
     out_file.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     logger.info("Saved 20-run baseline comparison to %s", out_file)
     print("\nSummary Results (20 Runs):")

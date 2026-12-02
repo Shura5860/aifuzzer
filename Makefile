@@ -1,4 +1,7 @@
-.PHONY: all build proto test clean lint run-gateway run-fuzzer
+.PHONY: all build proto test clean lint run-gateway run-gateway-real run-fuzzer triage dashboard demo demo-real
+
+PYTHON_REAL ?= uv run --project services/gateway-py python
+MODEL_PATH ?= models/Llama-3.2-3B-Instruct-Q4_K_M.gguf
 
 all: proto build
 
@@ -21,16 +24,17 @@ test-python:
 
 # Kod stili ve lint kontrolleri
 lint:
-	cargo clippy -- -D warnings
-	@export PATH="$$HOME/.local/bin:$$PATH" && uv run --project services/gateway-py ruff check .
+	cargo fmt --all -- --check
+	cargo clippy --all-targets --all-features -- -D warnings
+	@export PATH="$$HOME/.local/bin:$$PATH" && uv run --project services/gateway-py ruff check --config services/gateway-py/pyproject.toml services/gateway-py/src services/gateway-py/tests scripts arena
 
 # Python Gateway Servisini Başlat (Mock)
 run-gateway:
 	@export PATH="$$HOME/.local/bin:$$PATH" && uv run --project services/gateway-py python -m gateway.server
 
-# Python Gateway Servisini Başlat (Gerçek Qwen 2.5 3B GGUF Modeli)
+# Python Gateway Servisini Başlat (Gerçek GGUF Modeli)
 run-gateway-real:
-	@/home/shura/Projects/AIProject/.venv/bin/python -m gateway.server --real-model
+	@export PATH="$$HOME/.local/bin:$$PATH" && $(PYTHON_REAL) -m gateway.server --target-type gguf --model-path $(MODEL_PATH)
 
 # Rust Fuzzer CLI'ı Başlat
 run-fuzzer:
@@ -64,10 +68,11 @@ demo:
 demo-real:
 	@bash -c '\
 	set -e; \
+	export PATH="$$HOME/.local/bin:$$PATH"; \
 	echo "=========================================================="; \
-	echo "  AIFuzzer Aşama 16: Gerçek Model Doğrulama (Qwen 2.5 3B) "; \
+	echo "  AIFuzzer: Gerçek Model Doğrulama (GGUF)                 "; \
 	echo "=========================================================="; \
-	PYTHONPATH=services/gateway-py/src /home/shura/Projects/AIProject/.venv/bin/python -m gateway.server --real-model & \
+	PYTHONPATH=services/gateway-py/src $(PYTHON_REAL) -m gateway.server --target-type gguf --model-path "$(MODEL_PATH)" & \
 	SERVER_PID=$$!; \
 	trap "kill $$SERVER_PID 2>/dev/null || true" EXIT; \
 	echo "[1/3] Gerçek model belleğe yükleniyor (5 sn bekleniyor)..."; \

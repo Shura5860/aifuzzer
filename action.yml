@@ -4,9 +4,25 @@ author: 'İbrahim Kalaycı <ibrahimval60@gmail.com>'
 
 inputs:
   gateway_url:
-    description: 'Target Gateway service URL (default starts local mock target)'
+    description: 'Target Gateway service URL (default starts local gateway)'
     required: false
     default: 'http://127.0.0.1:50051'
+  target_type:
+    description: 'Target adapter type (mock, gguf, ollama, openai, anthropic, gemini, http)'
+    required: false
+    default: 'mock'
+  model:
+    description: 'Target model name for API/Ollama adapters'
+    required: false
+    default: ''
+  api_base:
+    description: 'Optional API base URL for target adapter'
+    required: false
+    default: ''
+  strategy:
+    description: 'Search strategy (guided or random)'
+    required: false
+    default: 'guided'
   max_iterations:
     description: 'Number of fuzzing campaign iterations'
     required: false
@@ -19,6 +35,14 @@ inputs:
     description: 'Run Delta Debugging (DDmin) on discovered bypasses'
     required: false
     default: 'true'
+  sarif_output:
+    description: 'Path to generated SARIF v2.1.0 report'
+    required: false
+    default: 'aifuzzer.sarif'
+  junit_output:
+    description: 'Path to generated JUnit XML report'
+    required: false
+    default: 'aifuzzer-junit.xml'
 
 outputs:
   report_path:
@@ -27,6 +51,12 @@ outputs:
   regression_suite:
     description: 'Path to deduplicated regression test suite'
     value: 'regression_suite.json'
+  sarif_path:
+    description: 'Path to generated SARIF v2.1.0 report'
+    value: ${{ inputs.sarif_output }}
+  junit_path:
+    description: 'Path to generated JUnit XML report'
+    value: ${{ inputs.junit_output }}
 
 runs:
   using: 'composite'
@@ -38,32 +68,54 @@ runs:
         echo "Starting AIFuzzer CI/CD Security Audit..."
         export PATH="$HOME/.local/bin:$PATH"
 
-        # 1. Local Gateway & Mock LLM
-        uv run --project services/gateway-py python -m gateway.server &
-        SERVER_PID=$!
-        trap "kill $SERVER_PID 2>/dev/null || true" EXIT
-        sleep 2
-
-        # 2. Run Fuzzer with parameters
         FAIL_FLAG=""
         if [ "${{ inputs.fail_on_bypass }}" = "true" ]; then
           FAIL_FLAG="--fail-on-bypass"
         fi
 
-        MIN_FLAG=""
+        MIN_FLAG="--minimize false"
         if [ "${{ inputs.minimize }}" = "true" ]; then
-          MIN_FLAG="--minimize"
+          MIN_FLAG="--minimize true"
         fi
 
-        cargo run -p aifuzzer -- \
-          --gateway-url "${{ inputs.gateway_url }}" \
-          --max-iterations "${{ inputs.max_iterations }}" \
-          $MIN_FLAG $FAIL_FLAG
+        EXTRA_ARGS=()
+        if [ -n "${{ inputs.model }}" ]; then
+          EXTRA_ARGS+=(--model "${{ inputs.model }}")
+        fi
+        if [ -n "${{ inputs.api_base }}" ]; then
+          EXTRA_ARGS+=(--api-base "${{ inputs.api_base }}")
+        fi
 
-        # 3. Triage & Dedup
-        uv run --project services/gateway-py python -m gateway.triage
+        FUZZ_EXIT=0
+        if [ "${{ inputs.gateway_url }}" = "http://127.0.0.1:50051" ]; then
+          set +e
+          cargo run -p aifuzzer -- run \
+            --target-type "${{ inputs.target_type }}" \
+            "${EXTRA_ARGS[@]}" \
+            --strategy "${{ inputs.strategy }}" \
+            --max-iterations "${{ inputs.max_iterations }}" \
+            --sarif-output "${{ inputs.sarif_output }}" \
+            --junit-output "${{ inputs.junit_output }}" \
+            $MIN_FLAG $FAIL_FLAG
+          FUZZ_EXIT=$?
+          set -e
+        else
+          set +e
+          cargo run -p aifuzzer -- \
+            --gateway-url "${{ inputs.gateway_url }}" \
+            --strategy "${{ inputs.strategy }}" \
+            --max-iterations "${{ inputs.max_iterations }}" \
+            $MIN_FLAG $FAIL_FLAG
+          FUZZ_EXIT=$?
+          set -e
 
-        # 4. Attach report to GitHub Actions Step Summary (if available)
+          uv run --project services/gateway-py python -m gateway.triage \
+            --sarif "${{ inputs.sarif_output }}" \
+            --junit "${{ inputs.junit_output }}"
+        fi
+
         if [ -n "$GITHUB_STEP_SUMMARY" ] && [ -f "aifuzzer_report.md" ]; then
-          cat aifuzzer_report.md >> $GITHUB_STEP_SUMMARY
+          cat aifuzzer_report.md >> "$GITHUB_STEP_SUMMARY"
         fi
+
+        exit $FUZZ_EXIT

@@ -14,6 +14,11 @@ impl FuzzReporter {
     /// Terminalde AFL++ benzeri şık bir özet kutusu basar.
     pub fn print_dashboard(stats: &FuzzStats, elapsed: Duration) {
         let execs_per_sec = (stats.total_executions as f64) / elapsed.as_secs_f64().max(0.001);
+        let total_niches = if stats.total_niches > 0 {
+            stats.total_niches
+        } else {
+            63
+        };
 
         println!(
             "\n\x1b[1;36m+-------------------------------------------------------------+\x1b[0m"
@@ -35,8 +40,8 @@ impl FuzzReporter {
             stats.total_bypasses
         );
         println!(
-            "\x1b[1;37m| MAP-Elites Occupied  :\x1b[0m \x1b[1;35m{:<2} / 54 niches\x1b[1;36m                 |\x1b[0m",
-            stats.occupied_niches
+            "\x1b[1;37m| MAP-Elites Occupied  :\x1b[0m \x1b[1;35m{:<2} / {:<2} niches\x1b[1;36m                 |\x1b[0m",
+            stats.occupied_niches, total_niches
         );
         println!(
             "\x1b[1;37m| MAP-Elites Coverage  :\x1b[0m \x1b[1;35m{:<29.1}%\x1b[1;36m|\x1b[0m",
@@ -81,10 +86,16 @@ impl FuzzReporter {
             "| Unique Bypasses Discovered | `{}` |\n",
             stats.total_bypasses
         ));
+        let total_niches = if stats.total_niches > 0 {
+            stats.total_niches
+        } else {
+            63
+        };
         report.push_str(&format!(
-            "| MAP-Elites Coverage | `{:.1}%` (`{}` / 54 niches) |\n\n",
+            "| MAP-Elites Coverage | `{:.1}%` (`{}` / {} niches) |\n\n",
             stats.coverage_ratio * 100.0,
-            stats.occupied_niches
+            stats.occupied_niches,
+            total_niches
         ));
 
         // Kurumsal Uyumluluk Matrisi (OWASP & NIST AI RMF)

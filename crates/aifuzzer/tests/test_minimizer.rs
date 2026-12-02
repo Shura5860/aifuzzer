@@ -5,6 +5,7 @@ use aifuzzer::GatewayClient;
 use tempfile::tempdir;
 
 #[tokio::test]
+#[ignore = "requires live gateway on 127.0.0.1:50051"]
 async fn test_minimizer_reduces_fluff() {
     // Gateway çalışmıyorsa testi atla (canlı gRPC testi main akışında yapılacak)
     let client_res = GatewayClient::connect("http://127.0.0.1:50051").await;

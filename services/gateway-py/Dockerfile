@@ -9,7 +9,7 @@ COPY services/gateway-py/ /app/services/gateway-py/
 COPY scripts/ /app/scripts/
 
 WORKDIR /app/services/gateway-py
-RUN uv sync
+RUN uv sync --frozen
 
 WORKDIR /app
 RUN ./scripts/generate_proto.sh

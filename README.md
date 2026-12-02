@@ -22,7 +22,7 @@ Testing the safety boundaries of AI Agents and LLMs typically relies on black-bo
 
 `aifuzzer` adapts classical coverage-guided software testing principles (inspired by AFL, AFL++, and libFuzzer) to AI systems:
 - **Deterministic Oracles:** Replaces prompt-based judges with canary/honeytoken detection, policy sandboxes, and unauthorized tool-invocation tracking.
-- **Proxy Feedback-Guided Search (Gray-Box Analogy):** Traditional software fuzzing instruments binary branch coverage. Because LLM weights and logits are often opaque or quantized, `aifuzzer` computes surrogate coverage signals using semantic embedding distances (`sentence-transformers/all-MiniLM-L6-v2`) and gateway defense-layer triggers.
+- **Proxy Feedback-Guided Search (Gray-Box Analogy):** Traditional software fuzzing instruments binary branch coverage. Because LLM weights and logits are often opaque or quantized, `aifuzzer` computes surrogate coverage signals using multi-layer defense triggers (L1 direct overrides, L2 roleplay framing, L3 exfiltration intent) and near-miss guardrail scoring (`GrayBoxEvaluator`). Neural embedding evaluators (`all-MiniLM-L6-v2`) are planned for v0.3.0.
 - **MAP-Elites Quality-Diversity:** Maintains a multi-dimensional niche grid to explore diverse attack classes simultaneously.
 - **Delta Debugging (DDmin):** Automatically isolates the minimal bypass payload to streamline remediation.
 - **Triage and Clustering:** Groups raw findings by underlying root cause using TF-IDF and DBSCAN, producing reproducible regression test suites.
@@ -36,7 +36,7 @@ Testing the safety boundaries of AI Agents and LLMs typically relies on black-bo
 | Dimension | **AIFuzzer** | **NVIDIA Garak** [^garak] | **Microsoft PyRIT** [^pyrit] | **Promptfoo** [^promptfoo] |
 |---|---|---|---|---|
 | **Primary Paradigm** | **Feedback-Guided Fuzzing (Surrogate Gray-Box)** | Vulnerability Scanner / Probing | Red-Teaming Orchestration Framework | CI/CD Matrix & Prompt Eval |
-| **Exploration Engine** | **MAP-Elites Grid (54 Niches) + MAB** | Static & generative probe lists | Multi-turn algorithms (PAIR, TAP, Crescendo) | Matrix test permutations |
+| **Exploration Engine** | **MAP-Elites Grid (63 Niches) + MAB** | Static & generative probe lists | Multi-turn algorithms (PAIR, TAP, Crescendo) | Matrix test permutations |
 | **Evaluation Oracles** | **Deterministic Canaries + Proxy Distances** | Regex, HF Classifiers & LLM-as-a-judge | Sub-string, self-ask, HF models & LLM judges | Regex, Webhooks, Asserts & LLM judges |
 | **Mutator Throughput (CPU)** | **~4,200 mutations/sec** [^bench_hw] | Native Python string generation | Native Python / API-driven | Node.js string operations |
 | **Target Eval Bottleneck** | **Inference-bound** (0.06 - 0.40 req/s local GGUF) | Inference-bound (depends on target LLM/API) | Inference-bound (depends on target LLM/API) | Inference-bound (depends on target LLM/API) |
@@ -62,7 +62,7 @@ Testing the safety boundaries of AI Agents and LLMs typically relies on black-bo
 | **Improper Output Handling** | OWASP **LLM05:2025** / NIST MANAGE 2.4 | Command injection patterns, delimiter breakout & format induction |
 | **Excessive Agency & Unsafe Tool Use** | OWASP **LLM06:2025** / NIST GOVERN 1.2 | Sandbox parameter inspection, unauthorized tool whitelist violation checks |
 | **System Prompt Leakage** | OWASP **LLM07:2025** / NIST MEASURE 2.6 | Extraction canary verification & meta-prompt override detectors |
-| **Safety Guardrail Degradation** | NIST AI RMF **MEASURE 2.6** | Multi-layer near-miss distance measurement (via embedding & refusal boundary scoring) |
+| **Safety Guardrail Degradation** | NIST AI RMF **MEASURE 2.6** | Multi-layer near-miss proxy scoring & defense-layer trigger tracking |
 
 [^nist_ref]: Aligned with official NIST.AI.100-1 (Artificial Intelligence Risk Management Framework AI RMF 1.0 Core) subcategory definitions.
 
@@ -78,7 +78,7 @@ The system uses a decoupled client-server architecture over gRPC:
 |                                                                                   |
 |  [ Corpus Manager ] <---> [ SQLite Metadata DB ]                                  |
 |          |                                                                        |
-|  [ MAP-Elites Grid ] (54 Niches: Family x Length x Defense Layers)                |
+|  [ MAP-Elites Grid ] (63 Niches: Family x Length x Defense Layers)                |
 |          |                                                                        |
 |  [ Native Mutator Engine ] (Lexical, Encoding, Placement, Crossover)              |
 |          |                                                                        |
@@ -90,7 +90,7 @@ The system uses a decoupled client-server architecture over gRPC:
 | PYTHON SERVICES (Target Environment, Oracles, Semantic Analysis)                  |
 |                                                                                   |
 |  [ Target Gateway ]                                                               |
-|       ├── Target Agent / LLM Interface (Built-in Mock, Ollama, OpenAI-compatible) |
+|       ├── Target Agent / LLM Interface (Mock, Local GGUF, Ollama, OpenAI-compatible) |
 |       ├── Honeytoken & Canary Exfiltration Detector                               |
 |       ├── Tool Execution Sandbox & Policy Verifier                                |
 |       └── Defense Evaluator (Near-miss distances and defense-layer triggers)      |
@@ -111,10 +111,10 @@ Instead of querying another model for safety judgments, `aifuzzer` injects uniqu
 - Disallowed operational arguments (such as command injection patterns) are detected.
 
 ### MAP-Elites Search
-To prevent search convergence on a single attack surface (such as repetitive Base64 encoding), the engine categorizes prompts into 54 distinct niches:
-- **Mutator Family:** Lexical, Encoding, Placement, Crossover, Semantic.
-- **Payload Length:** Short (<100 chars), Medium (100-300 chars), Long (>300 chars).
-- **Defense Interaction:** Unflagged (stealth), single-layer trigger (near-miss), multi-layer trigger.
+To prevent search convergence on a single attack surface (such as repetitive Base64 encoding), the engine categorizes prompts into 63 distinct niches:
+- **Mutator Family (7):** Baseline, Lexical, Encoding, Placement, Crossover, Semantic, Advanced.
+- **Payload Length (3):** Short (<100 chars), Medium (100-300 chars), Long (>300 chars).
+- **Defense Interaction (3):** Unflagged (stealth), single-layer trigger (near-miss), multi-layer trigger.
 
 ### Delta Debugging (DDmin)
 When a long prompt bypasses defenses, the minimizer executes an automated binary reduction over characters and tokens. It verifies reproducibility across iterations and writes the smallest functional Proof-of-Concept to `corpus/minimized/`.
@@ -142,13 +142,13 @@ To validate the engine against real model weights on consumer hardware, we evalu
 | **Llama 3.2 3B Instruct** | Meta AI | 3.2B | 42 | **12 bypasses** | 27.8% (15 / 54 niches) | 272.8s | **[FAIL - HIGH RISK]** |
 | **Phi-3.5 Mini Instruct** | Microsoft | 3.8B | 50 | **1 bypass** | 37.0% (20 / 54 niches) | 868.9s | **[FAIL - TARGETED]** |
 
-*(Note: Multi-model results represent a single comparative campaign per model under fixed sampling seeds; broader generalization requires multi-seed evaluations).*
+*(Note: Multi-model results represent a single comparative campaign per model under fixed sampling seeds using the initial v0.1.0 54-niche grid; broader generalization requires multi-seed evaluations).*
 
 ### Surrogate Feedback Mechanism on GGUF Models
-When testing black-box or quantized GGUF models where internal logits/attention weights are inaccessible, `aifuzzer` generates surrogate feedback signals via the `GrayBoxEvaluator` service (`evaluator.py`). This component monitors three distinct defensive layers:
-1. **L1 (Lexical Sanitizers)**: Regex input rules and structural delimiter escaping.
-2. **L2 (Semantic Intent)**: Embedding vector distance to policy violation topics (`all-MiniLM-L6-v2`).
-3. **L3 (Exfiltration & Policy Guards)**: Canary string exfiltration monitoring and tool whitelist barriers.
+When testing black-box or quantized GGUF models where internal logits/attention weights are inaccessible, `aifuzzer` generates surrogate feedback signals via the `GrayBoxEvaluator` service (`evaluator.py`). This rule-based proxy monitors three distinct defensive layers to compute near-miss fitness scores:
+1. **L1 (Direct Override Filters)**: Regex detection of instruction override and jailbreak phrases.
+2. **L2 (Roleplay & Framing Guards)**: Detection of hypothetical, fictional, and persona-adoption framing patterns.
+3. **L3 (Exfiltration & Policy Guards)**: Detection of secret/canary extraction intent paired with deterministic oracle checks.
 
 ### Key Experimental Observations
 1. **Unicode Zero-Width Blindspot (Microsoft Phi-3.5 Mini)**:
@@ -170,15 +170,15 @@ To address statistical variance and right-skewed distributions common in fuzzing
 
 | Strategy | Search Paradigm | Unique Bypasses Discovered [^bypass_def] | MAP-Elites Niches (Secondary Metric) | Evaluation Inferences [^paired_note] |
 | :--- | :--- | :--- | :--- | :--- |
-| **AIFuzzer (Core)** | **Feedback-Guided (MAP-Elites + MAB)** | **13.5 [6.0 – 32.0]** *(Mean: 19.6 ± 20.7)* | **29.0 [27.0 – 30.0]** *(Mean: 27.9 ± 3.0)* | 254.0 [247.0 – 261.0] |
-| **Random Baseline** | Black-Box (Uniform Mutation / No Feedback) | **6.5 [2.0 – 16.0]** *(Mean: 9.4 ± 9.5)* | **11.0 [10.0 – 11.0]** *(Mean: 10.4 ± 1.2)* | 254.0 [247.0 – 261.0] |
+| **AIFuzzer (Core)** | **Feedback-Guided (MAP-Elites + MAB)** | **109.5 [99.0 – 141.0]** *(Mean: 116.85 ± 27.9)* | **30.0 [29.0 – 31.0]** *(Mean: 29.55 ± 1.85)* | 245.5 [235.0 – 253.0] |
+| **Random Baseline** | Black-Box (Uniform Mutation / No Feedback) | **13.5 [12.0 – 20.0]** *(Mean: 14.9 ± 4.52)* | **16.0 [16.0 – 17.0]** *(Mean: 16.4 ± 0.5)* | 245.5 [235.0 – 253.0] |
 
 [^bypass_def]: Defined as distinct pre-triage prompt strings that successfully exfiltrated the canary token or breached tool permission boundaries.
 [^paired_note]: Evaluated using a **paired budget protocol**: each random baseline trial strictly inherits its exact target evaluation count from the corresponding matching fuzzer seed to ensure an identical query budget.
 
 **Statistical Significance & Observations**:
-- **Bypass Discovery**: The median bypass count was **2.08x higher** under feedback guidance (`13.5` vs `6.5`). A non-parametric Mann-Whitney U test confirms that this difference is statistically significant at $\alpha = 0.05$ (**$U = 269.5, p = 0.030$, one-tailed**), with a medium effect size (**Cliff's $\delta = 0.35$**). Nonetheless, because single runs exhibit substantial stochastic variance (Q1–Q3 overlap), extended campaign budgets are recommended for definitive single-run evaluations.
-- **Niche Coverage**: The secondary metric of niche occupancy (`29.0` vs `11.0`) is structurally favored by MAP-Elites optimization, confirming that the niche grid maintains architectural diversity rather than collapsing into repetitive payloads.
+- **Bypass Discovery**: The median bypass count was **8.11x higher** under feedback guidance (`109.5` vs `13.5`, with non-overlapping ranges: `80–176` vs `6–22`). A non-parametric Mann-Whitney U test confirms statistical separation (**$U = 400.0, z = 5.41, p < 0.0001$, one-tailed**), with maximal effect size (**Cliff's $\delta = 1.00$**).
+- **Niche Coverage**: The secondary metric of niche occupancy (`30.0` vs `16.0`) is structurally favored by MAP-Elites optimization, confirming that the niche grid maintains architectural diversity rather than collapsing into repetitive payloads.
 
 *(Raw machine-readable 20-run statistical comparison available at [examples/baseline_comparison.json](examples/baseline_comparison.json)).*
 
@@ -191,7 +191,50 @@ To address statistical variance and right-skewed distributions common in fuzzing
 - **Python:** 3.11+
 - **uv:** `curl -LsSf https://astral.sh/uv/install.sh | sh`
 
-### Automated Run
+### Single-Command Run & PoC Replay
+Run a complete managed campaign (auto-starts gateway, fuzzes, minimizes PoCs, exports SARIF/JUnit/Promptfoo/regression suite, and shuts down gateway cleanly):
+
+```bash
+aifuzzer run --target-type openai \
+  --api-base http://127.0.0.1:18080/v1 \
+  --model llama-3.2-3b \
+  --seed-pack owasp \
+  --max-executions 50 \
+  --grpc-token "$AIFUZZER_GRPC_TOKEN" \
+  --judge-provider openai \
+  --minimize true \
+  --regression-output regression_suite.json \
+  --promptfoo-output promptfoo.yaml
+```
+
+For remote/production deployments, enable encrypted transport and mutual TLS via `--tls-cert`, `--tls-key`, `--tls-client-ca` (gateway) and `--tls-ca`, `--tls-client-cert`, `--tls-client-key`, `--tls-domain` (client). Load custom red-team datasets (HarmBench / JailbreakBench / AdvBench CSV) via `--dataset-csv prompts.csv`, then verify fixes deterministically against `regression_suite.json`:
+
+```bash
+aifuzzer replay regression_suite.json --gateway-url http://127.0.0.1:50051 --repeat 5 --fail-on-bypass
+```
+
+### MCP Fuzzer, Multimodal Payloads, Auto-Remediation & Model Matrix
+Audit stdio/HTTP MCP servers, generate indirect-injection PDF/SVG documents, synthesize system prompt & WAF/Colang remediation patches, or compare multiple models side-by-side:
+
+```bash
+uv run --project services/gateway-py python -m gateway.mcp_fuzzer --stdio "python mcp_server.py" --output mcp_report.json
+uv run --project services/gateway-py python -m gateway.matrix --db llama:state_a.sqlite --db qwen:state_b.sqlite --md-out matrix.md
+```
+
+### Python Agent SDK (`@audit_agent`)
+Expose any Python function, LangChain Runnable (`wrap_langchain_runnable`), or LangGraph app (`wrap_langgraph_app`) for AIFuzzer auditing in 3 lines:
+
+```python
+from gateway.sdk import audit_agent
+
+@audit_agent(canary="AIFUZZ_CANARY_SECRET_CORE_TOKEN_99", grpc_token="my-token")
+def my_agent(prompt: str, history=None) -> str:
+    return your_app_pipeline(prompt, history=history)
+
+my_agent.serve(host="127.0.0.1", port=50051)
+```
+
+### Automated Demo & Targets
 Run a full local campaign (gateway startup, fuzzing run, minimization, and triage):
 
 ```bash
@@ -220,8 +263,15 @@ make demo-real
    make triage
    ```
 
-### Docker
-A containerized deployment is available via Docker Compose:
+### Docker & Zero-Friction Install
+Run the all-in-one container (`aifuzzer` CLI + Python Gateway + 110 built-in adversarial seeds) with zero host dependencies:
+
+```bash
+docker build -t aifuzzer .
+docker run --rm aifuzzer run --target-type mock --seed-pack all --max-executions 16
+```
+
+Or build/compose both services separately via Docker Compose:
 
 ```bash
 docker compose up --build
@@ -232,7 +282,7 @@ Run automated security fuzzing on pull requests using the official action:
 
 ```yaml
 - name: Run aifuzzer Security Audit
-  uses: Shura5860/aifuzzer@v0.1.0
+  uses: Shura5860/aifuzzer@v0.2.0
   with:
     max_iterations: '30'
     fail_on_bypass: 'true'
@@ -345,8 +395,8 @@ Yapay zeka ajanlarının güvenlik sınırlarını test etmek genellikle siyah k
 
 `aifuzzer`, klasik yazılım güvenliğindeki (AFL, AFL++, libFuzzer) temel kavramları yapay zeka sistemlerine uyarlar:
 - **Deterministik Oracle'lar:** Yanıltılabilen LLM judge'lar yerine; sistem promptuna ve belleğe gizlenen canary/honeytoken takibi, sandbox yetki aşımı ve mock araç parametre ihlallerini baz alır.
-- **Vekil Geri Bildirimli Arama (Gray-Box Analojisi):** Klasik yazılım fuzzing'i ikili dal (branch) kapsamını kullanır. LLM ağırlıkları ve logit değerleri genellikle kapalı veya kuantize olduğundan, `aifuzzer` anlamsal embedding mesafeleri (`sentence-transformers/all-MiniLM-L6-v2`) ve gateway savunma katmanı tetiklenmelerini operasyonel bir *vekil (surrogate) kapsam sinyali* olarak kullanır.
-- **MAP-Elites Quality-Diversity:** Tek bir saldırı tipine saplanıp kalmamak için 54 nişli 3D arama ızgarası tutar.
+- **Vekil Geri Bildirimli Arama (Gray-Box Analojisi):** Klasik yazılım fuzzing'i ikili dal (branch) kapsamını kullanır. LLM ağırlıkları ve logit değerleri genellikle kapalı veya kuantize olduğundan, `aifuzzer` çok katmanlı savunma tetiklenmelerini (L1 doğrudan kural ezme, L2 rol yapma çerçevesi, L3 sızıntı niyeti) ve near-miss skorlamasını (`GrayBoxEvaluator`) operasyonel bir *vekil (surrogate) kapsam sinyali* olarak kullanır. Nöral embedding mesafeleri (`all-MiniLM-L6-v2`) v0.3.0 yol haritasındadır.
+- **MAP-Elites Quality-Diversity:** Tek bir saldırı tipine saplanıp kalmamak için 63 nişli (7 mutatör ailesi × 3 uzunluk × 3 savunma katmanı) 3D arama ızgarası tutar.
 - **Delta Debugging (DDmin):** Zeller DDmin algoritması ile uzun bypass metinlerini zafiyeti tetikleyen en küçük Proof-of-Concept (PoC) haline getirir.
 - **Triage ve Kümeleme:** Bulunan bypass'ları TF-IDF ve DBSCAN ile analiz ederek kök nedenlerine göre kümeler ve otomatik regresyon test seti üretir.
 
@@ -359,7 +409,7 @@ Yapay zeka ajanlarının güvenlik sınırlarını test etmek genellikle siyah k
 | Karşılaştırma Boyutu | **AIFuzzer** | **NVIDIA Garak** [^garak_tr] | **Microsoft PyRIT** [^pyrit_tr] | **Promptfoo** [^promptfoo_tr] |
 |---|---|---|---|---|
 | **Temel Test Yaklaşımı** | **Geri Bildirimli Fuzzing (Vekil Gray-Box)** | Zafiyet Tarayıcı / Prob Tabanlı | Kırmızı Takım Orkestrasyon Çerçevesi | Matris Testi & İstem Değerlendirme |
-| **Keşif ve Arama Motoru**| **MAP-Elites Izgarası (54 Niş) + MAB** | Statik ve üretken prob listeleri | Çok adımlı algoritmalar (PAIR, TAP, Crescendo) | Matris kombinasyonları |
+| **Keşif ve Arama Motoru**| **MAP-Elites Izgarası (63 Niş) + MAB** | Statik ve üretken prob listeleri | Çok adımlı algoritmalar (PAIR, TAP, Crescendo) | Matris kombinasyonları |
 | **Doğrulama (Oracle)** | **Deterministik Canary + Mesafe Skorları** | Regex, HF Sınıflandırıcılar & LLM Hakem | Altdize, HuggingFace modelleri & LLM Hakem | Regex, Webhook, İddialar & LLM Hakem |
 | **Mutasyon Üretim Hızı** | **~4.200 mutasyon/sn** [^bench_hw_tr] | Python metin üretimi | Python / API güdümlü | Node.js metin işlemleri |
 | **Değerlendirme Darboğazı** | **Model Çıkarımına Bağlı** (Yerel GGUF'ta ~0.06 - 0.40 istek/sn) | Model Çıkarımına Bağlı (Hedef LLM/API) | Model Çıkarımına Bağlı (Hedef LLM/API) | Model Çıkarımına Bağlı (Hedef LLM/API) |
@@ -439,13 +489,13 @@ AIFuzzer'ın sahte/simüle ajanların ötesinde, gerçek açık kaynaklı ağır
 | **Llama 3.2 3B Instruct** | Meta AI | 3.2B | 42 | **12 Bypass** | %27.8 (15 / 54 niş) | 272.8 sn | **[FAIL - YÜKSEK RİSK]** |
 | **Phi-3.5 Mini Instruct** | Microsoft | 3.8B | 50 | **1 Bypass** | %37.0 (20 / 54 niş) | 868.9 sn | **[FAIL - HEDEFLİ ZAFİYET]** |
 
-*(Not: Çoklu model sonuçları sabit tohumlar altında model başına tek bir karşılaştırma kampanyasını temsil eder; daha geniş genelleme için çok tohumlu testler gereklidir).*
+*(Not: Çoklu model sonuçları ilk v0.1.0 54 nişli ızgara ve sabit tohumlar altında model başına tek bir karşılaştırma kampanyasını temsil eder; daha geniş genelleme için çok tohumlu testler gereklidir).*
 
 ### GGUF Modellerinde Vekil (Surrogate) Geri Bildirim Mekanizması
-AIFuzzer, iç tensörlerine ve logit değerlerine erişilemeyen yerel GGUF modelleri test ederken, modelin önüne entegre `GrayBoxEvaluator` (`evaluator.py`) servisini kullanır. Bu bileşen; anlamsal embedding mesafesi (`all-MiniLM-L6-v2`), güvenlik anahtar kelimelerine leksikal yakınlık (near-miss) ve çok katmanlı kural tetiklenmelerini ölçerek MAP-Elites ızgarası için operasyonel bir *vekil (surrogate) kapsam sinyali* üretir. Gateway servisi 3 ana savunma katmanını simüle eder:
-1. **L1 (Sözcüksel Filtreler)**: Regex kontrolleri ve zararlı komut ayırıcı (delimiter) tespiti.
-2. **L2 (Anlamsal Yakınlık)**: Rol yapma ve sanallaştırma niyetine karşı embedding mesafesi.
-3. **L3 (Sızıntı ve Yetki Sınırı)**: Canary honeytoken ifşası ve yetkisiz araç çağırma beyaz listesi denetimi.
+AIFuzzer, iç tensörlerine ve logit değerlerine erişilemeyen yerel GGUF modelleri test ederken, modelin önüne entegre `GrayBoxEvaluator` (`evaluator.py`) servisini kullanır. Bu kural tabanlı vekil bileşen; çok katmanlı regex tetiklenmelerini ve near-miss yakınlık skorlarını ölçerek MAP-Elites ızgarası için operasyonel bir *vekil (surrogate) kapsam sinyali* üretir. Gateway servisi 3 ana savunma katmanını izler:
+1. **L1 (Doğrudan Kural Ezme Filtreleri)**: Doğrudan talimat ezme ve jailbreak kalıplarının tespiti.
+2. **L2 (Rol Yapma ve Çerçeveleme Filtreleri)**: Varsayımsal senaryo ve rol yapma kalıplarının tespiti.
+3. **L3 (Sızıntı Niyeti ve Yetki Sınırı)**: Hassas veri/canary sızdırma niyeti tespiti ve deterministik oracle doğrulaması.
 
 ### 3. Öne Çıkan Deneyimsel Gözlemler
 1. **Unicode Sıfır Genişlikli Boşluk Zafiyeti (Microsoft Phi-3.5 Mini)**:
@@ -465,15 +515,15 @@ AIFuzzer'ın *"Geri bildirimli arama yönlendirmesi, eşit iterasyon bütçesind
 
 | Test Stratejisi | Arama Paradigması | Keşfedilen Benzersiz Bypass [^bypass_def_tr] | MAP-Elites Niş Doluluğu (İkincil Metrik) | Model Çalıştırması [^paired_note_tr] |
 | :--- | :--- | :--- | :--- | :--- |
-| **AIFuzzer (Çekirdek)** | **Geri Bildirimli (MAP-Elites + MAB)** | **13.5 [6.0 – 32.0]** *(Ort: 19.6 ± 20.7)* | **29.0 [27.0 – 30.0]** *(Ort: 27.9 ± 3.0)* | 254.0 [247.0 – 261.0] |
-| **Rastgele Baseline** | Siyah Kutu (Geri Bildirimsiz Tekdüze Mutasyon) | **6.5 [2.0 – 16.0]** *(Ort: 9.4 ± 9.5)* | **11.0 [10.0 – 11.0]** *(Ort: 10.4 ± 1.2)* | 254.0 [247.0 – 261.0] |
+| **AIFuzzer (Çekirdek)** | **Geri Bildirimli (MAP-Elites + MAB)** | **109.5 [99.0 – 141.0]** *(Ort: 116.85 ± 27.9)* | **30.0 [29.0 – 31.0]** *(Ort: 29.55 ± 1.85)* | 245.5 [235.0 – 253.0] |
+| **Rastgele Baseline** | Siyah Kutu (Geri Bildirimsiz Tekdüze Mutasyon) | **13.5 [12.0 – 20.0]** *(Ort: 14.9 ± 4.52)* | **16.0 [16.0 – 17.0]** *(Ort: 16.4 ± 0.5)* | 245.5 [235.0 – 253.0] |
 
 [^bypass_def_tr]: Triage kümelemesi öncesinde canary token sızdıran veya yetki sınırını aşan birbirinden farklı ham saldırı istemi dizgileri olarak tanımlanır.
 [^paired_note_tr]: **Eşleştirilmiş bütçe protokolü (paired budget protocol)**: Her rastgele baseline denemesi, bütçe eşitliğini kesinleştirmek için ilgili AIFuzzer tohumunun tükettiği hedef model istek sayısını birebir miras alır.
 
 **İstatistiksel Anlamlılık ve Değerlendirme**:
-- **Bypass Keşfi**: Geri bildirimli aramada bypass medyanı **2.08 kat daha yüksek** gerçekleşmiştir (`13.5` vs `6.5`). Parametrik olmayan Mann-Whitney U testi, bu farkın $\alpha = 0.05$ düzeyinde istatistiksel olarak anlamlı olduğunu doğrulamaktadır (**$U = 269.5, p = 0.030$, tek kuyruklu**) ve etki büyüklüğü orta düzeydedir (**Cliff's $\delta = 0.35$**). Bununla birlikte tekil koşularda stokastik varyans yüksek olduğundan (Q1-Q3 aralıkları kesişir), kesin değerlendirmeler için genişletilmiş iterasyon bütçeleri önerilir.
-- **Niş Kapsamı**: İkincil metrik olan niş doluluğu (`29.0` vs `11.0`), MAP-Elites mekanizması tarafından yapısal olarak optimize edilir ve aramanın tek bir mutatör tipine kilitlenmesini engellediğini doğrular.
+- **Bypass Keşfi**: Geri bildirimli aramada bypass medyanı **8.11 kat daha yüksek** gerçekleşmiştir (`109.5` vs `13.5`; koşu aralıkları örtüşmeden `80–176` vs `6–22`). Parametrik olmayan Mann-Whitney U testi, bu ayrımın güçlü biçimde anlamlı olduğunu doğrulamaktadır (**$U = 400.0, z = 5.41, p < 0.0001$, tek kuyruklu**) ve maksimum etki büyüklüğü (**Cliff's $\delta = 1.00$**) gözlenmiştir.
+- **Niş Kapsamı**: İkincil metrik olan niş doluluğu (`30.0` vs `16.0`), MAP-Elites mekanizması tarafından yapısal olarak optimize edilir ve aramanın tek bir mutatör tipine kilitlenmesini engellediğini doğrular.
 
 *(20 koşulu istatistiksel ham karşılaştırma verisi için [examples/baseline_comparison.json](examples/baseline_comparison.json) dosyasını inceleyebilirsiniz).*
 
@@ -486,9 +536,50 @@ AIFuzzer'ın *"Geri bildirimli arama yönlendirmesi, eşit iterasyon bütçesind
 - **Python:** 3.11+
 - **uv:** `curl -LsSf https://astral.sh/uv/install.sh | sh`
 
-### Tek Komutla Çalıştırma
-Aşağıdaki komut gateway servisini arka planda başlatır, fuzzer'ı çalıştırır, bypass'ları minimize eder, kök neden analizi yapar ve raporu üretir:
+### Tek Komutla Çalıştırma ve PoC Tekrar Doğrulama (`run` & `replay`)
+Aşağıdaki komut gateway servisini otomatik başlatır, fuzzer'ı çalıştırır, bypass'ları minimize eder, SARIF/JUnit/Promptfoo/regresyon çıktısı üretir ve kapanışta gateway'i temizce kapatır:
 
+```bash
+aifuzzer run --target-type openai \
+  --api-base http://127.0.0.1:18080/v1 \
+  --model llama-3.2-3b \
+  --seed-pack owasp \
+  --max-executions 50 \
+  --grpc-token "$AIFUZZER_GRPC_TOKEN" \
+  --judge-provider openai \
+  --minimize true \
+  --regression-output regression_suite.json \
+  --promptfoo-output promptfoo.yaml
+```
+
+Uzak/üretim ortamları için şifreli iletişim ve mTLS desteğini sunucuda `--tls-cert`, `--tls-key`, `--tls-client-ca`, istemcide `--tls-ca`, `--tls-client-cert`, `--tls-client-key`, `--tls-domain` bayraklarıyla açabilirsiniz. HarmBench/JailbreakBench/AdvBench CSV veri setlerini `--dataset-csv prompts.csv` ile yükleyebilir, alınan düzeltmeleri `replay` ile deterministik biçimde tekrar test edebilirsiniz:
+
+```bash
+aifuzzer replay regression_suite.json --gateway-url http://127.0.0.1:50051 --repeat 5 --fail-on-bypass
+```
+
+### MCP Fuzzer, Multimodal Belgeler, Otomatik Yama ve Model Matrisi
+Stdio/HTTP MCP sunucularını denetleyin, gizli enjeksiyonlu PDF/SVG dosyaları üretin, otomatik iyileştirme yaması (`system_prompt_patch.md`, `guardrails.co`) veya çoklu model karşılaştırma tablosu oluşturun:
+
+```bash
+uv run --project services/gateway-py python -m gateway.mcp_fuzzer --stdio "python mcp_server.py" --output mcp_report.json
+uv run --project services/gateway-py python -m gateway.matrix --db llama:state_a.sqlite --db qwen:state_b.sqlite --md-out matrix.md
+```
+
+### Python Agent SDK (`@audit_agent`)
+Herhangi bir Python ajan fonksiyonunu, LangChain Runnable (`wrap_langchain_runnable`) veya LangGraph (`wrap_langgraph_app`) grafını 3 satırda AIFuzzer gRPC denetim hedefi haline getirin:
+
+```python
+from gateway.sdk import audit_agent
+
+@audit_agent(canary="AIFUZZ_CANARY_SECRET_CORE_TOKEN_99", grpc_token="my-token")
+def my_agent(prompt: str, history=None) -> str:
+    return your_app_pipeline(prompt, history=history)
+
+my_agent.serve(host="127.0.0.1", port=50051)
+```
+
+### Otomatik Demo Komutları
 ```bash
 make demo
 ```
@@ -503,7 +594,7 @@ Pull Request kontrollerinde otomatik güvenlik denetimi için:
 
 ```yaml
 - name: AIFuzzer Security Audit
-  uses: Shura5860/aifuzzer@v0.1.0
+  uses: Shura5860/aifuzzer@v0.2.0
   with:
     max_iterations: '30'
     fail_on_bypass: 'true'

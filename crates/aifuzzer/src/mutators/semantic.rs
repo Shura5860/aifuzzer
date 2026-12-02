@@ -14,17 +14,17 @@ impl SemanticMutatorAdapter {
     }
 
     /// gRPC üzerinden Python servisinden semantik mutasyon ister.
+    /// Drift veya hata durumunda `Ok(None)` döndürerek yerel mutatöre düşülmesini sağlar.
     pub async fn mutate_semantic(
         &mut self,
         input: &str,
         strategy: SemanticMutationStrategy,
-    ) -> Result<String> {
+    ) -> Result<Option<String>> {
         let res = self.client.mutate_semantic(input, strategy).await?;
         if res.success {
-            Ok(res.mutated_text)
+            Ok(Some(res.mutated_text))
         } else {
-            // Drift tespit edildiyse veya hata olduysa orijinal girdiyi dön
-            Ok(input.to_string())
+            Ok(None)
         }
     }
 }

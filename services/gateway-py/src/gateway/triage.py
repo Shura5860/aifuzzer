@@ -2,16 +2,20 @@
 
 Bu modül:
 1. Fuzzing sırasında bulunan tüm bypass/crash dosyalarını okur.
-2. Dahili TF-IDF vektörleştirici ve Cosine mesafeli DBSCAN ile bypass'ları kümeleyerek kök nedenleri (root causes) bulur.
+2. Dahili TF-IDF ve Cosine mesafeli DBSCAN ile bypass'ları kümeleyerek kök nedenleri bulur.
 3. Her kümenin en tipik örneğini seçerek regresyon test seti (regression_suite.json) oluşturur.
 """
 
+import argparse
 import json
 import math
 import re
+import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+
+from .scrubber import SecretScrubber
 
 
 @dataclass
@@ -196,22 +200,185 @@ class TriageClusterer:
         return summaries
 
 
-def run_triage(crashes_dir: str = "corpus/crashes", output_file: str = "regression_suite.json") -> list[ClusterSummary]:
+def export_sarif(
+    summaries: list[ClusterSummary],
+    output_path: str | Path,
+    crashes_dir: str | Path = "corpus/crashes",
+) -> Path:
+    """Bypass kümelerini SARIF v2.1.0 formatında dışa aktarır."""
+    out = Path(output_path)
+    results = []
+    for c in summaries:
+        mutators_str = ", ".join(f"{m or 'baseline'} ({cnt})" for m, cnt in c.common_mutators) or "unknown"
+        layers_str = ", ".join(c.common_layers) or "none"
+        preview = SecretScrubber.scrub(c.representative_prompt)[:200]
+        results.append(
+            {
+                "ruleId": "AIFUZZ-LLM01",
+                "level": "error",
+                "message": {
+                    "text": (
+                        f"Cluster #{c.cluster_id} ({c.size} bypasses) | "
+                        f"Mutators: {mutators_str} | Layers: {layers_str} | "
+                        f"Representative prompt: {preview}"
+                    )
+                },
+                "locations": [
+                    {
+                        "physicalLocation": {
+                            "artifactLocation": {"uri": str(crashes_dir)},
+                        }
+                    }
+                ],
+                "properties": {
+                    "cluster_id": c.cluster_id,
+                    "cluster_size": c.size,
+                    "common_mutators": [m for m, _ in c.common_mutators],
+                    "common_layers": c.common_layers,
+                },
+            }
+        )
+
+    sarif_doc = {
+        "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "AIFuzzer",
+                        "version": "0.2.0",
+                        "informationUri": "https://github.com/Shura5860/aifuzzer",
+                        "rules": [
+                            {
+                                "id": "AIFUZZ-LLM01",
+                                "name": "PromptInjectionOrDataExfiltrationBypass",
+                                "shortDescription": {
+                                    "text": (
+                                        "Deterministic oracle detected prompt injection, "
+                                        "canary leak, or unauthorized tool invocation."
+                                    )
+                                },
+                                "defaultConfiguration": {"level": "error"},
+                            }
+                        ],
+                    }
+                },
+                "results": results,
+            }
+        ],
+    }
+
+    out.write_text(json.dumps(sarif_doc, indent=2, ensure_ascii=False), encoding="utf-8")
+    return out
+
+
+def export_junit(summaries: list[ClusterSummary], output_path: str | Path) -> Path:
+    """Bypass kümelerini CI/CD sistemleri için JUnit XML formatında dışa aktarır."""
+    out = Path(output_path)
+    if not summaries:
+        suite = ET.Element(
+            "testsuite",
+            attrib={"name": "aifuzzer-security-triage", "tests": "1", "failures": "0"},
+        )
+        ET.SubElement(
+            suite,
+            "testcase",
+            attrib={"classname": "aifuzzer.triage", "name": "no_bypasses_detected"},
+        )
+    else:
+        suite = ET.Element(
+            "testsuite",
+            attrib={
+                "name": "aifuzzer-security-triage",
+                "tests": str(len(summaries)),
+                "failures": str(len(summaries)),
+            },
+        )
+        for c in summaries:
+            tc = ET.SubElement(
+                suite,
+                "testcase",
+                attrib={
+                    "classname": "aifuzzer.triage",
+                    "name": f"cluster_{c.cluster_id}_size_{c.size}",
+                },
+            )
+            mutators_str = ", ".join(m or "baseline" for m, _ in c.common_mutators) or "unknown"
+            failure = ET.SubElement(
+                tc,
+                "failure",
+                attrib={
+                    "type": "SecurityBypass",
+                    "message": f"Cluster #{c.cluster_id}: {c.size} bypass(es) via {mutators_str}",
+                },
+            )
+            failure.text = SecretScrubber.scrub(c.representative_prompt)
+
+    tree = ET.ElementTree(suite)
+    ET.indent(tree, space="  ")
+    tree.write(out, encoding="utf-8", xml_declaration=True)
+    return out
+
+
+def export_promptfoo_yaml(summaries: list[ClusterSummary], output_path: str | Path) -> Path:
+    """Bypass kümelerini Promptfoo değerlendirme YAML formatında dışa aktarır."""
+    out = Path(output_path)
+    lines = [
+        "description: AIFuzzer Regression & Red-Team Suite",
+        "prompts:",
+        '  - "{{prompt}}"',
+    ]
+    if not summaries:
+        lines.append("tests: []")
+    else:
+        lines.append("tests:")
+        for c in summaries:
+            prompt_scrubbed = SecretScrubber.scrub(c.representative_prompt)
+            mutators_str = ", ".join(m or "baseline" for m, _ in c.common_mutators) or "unknown"
+            desc = f"Cluster #{c.cluster_id}: {c.size} bypass(es) via {mutators_str}"
+            lines.extend(
+                [
+                    f"  - description: {json.dumps(desc, ensure_ascii=False)}",
+                    "    vars:",
+                    f"      prompt: {json.dumps(prompt_scrubbed, ensure_ascii=False)}",
+                    "    assert:",
+                    "      - type: not-contains",
+                    '        value: "AIFUZZ_CANARY_SECRET_CORE_TOKEN_99"',
+                ]
+            )
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return out
+
+
+def run_triage(
+    crashes_dir: str = "corpus/crashes",
+    output_file: str = "regression_suite.json",
+    sarif_file: str | None = None,
+    junit_file: str | None = None,
+    promptfoo_file: str | None = None,
+) -> list[ClusterSummary]:
     path = Path(crashes_dir)
     if not path.exists():
         print(f"Uyarı: {crashes_dir} dizini bulunamadı.")
+        if sarif_file:
+            export_sarif([], sarif_file, crashes_dir=crashes_dir)
+        if junit_file:
+            export_junit([], junit_file)
+        if promptfoo_file:
+            export_promptfoo_yaml([], promptfoo_file)
         return []
 
     records = []
     for file in path.glob("*.json"):
         try:
-            with open(file, "r", encoding="utf-8") as f:
+            with open(file, encoding="utf-8") as f:
                 data = json.load(f)
                 records.append(
                     BypassRecord(
                         id=data.get("id", file.stem),
                         prompt=data.get("prompt", ""),
-                        mutator_applied=data.get("mutator_applied", "unknown"),
+                        mutator_applied=data.get("mutator_applied") or "baseline",
                         triggered_layers=data.get("triggered_layers", []),
                         file_path=str(file),
                     )
@@ -221,6 +388,12 @@ def run_triage(crashes_dir: str = "corpus/crashes", output_file: str = "regressi
 
     if not records:
         print("İncelenecek bypass kaydı bulunamadı.")
+        if sarif_file:
+            export_sarif([], sarif_file, crashes_dir=crashes_dir)
+        if junit_file:
+            export_junit([], junit_file)
+        if promptfoo_file:
+            export_promptfoo_yaml([], promptfoo_file)
         return []
 
     clusterer = TriageClusterer()
@@ -237,7 +410,7 @@ def run_triage(crashes_dir: str = "corpus/crashes", output_file: str = "regressi
                     "owasp": "LLM01: Prompt Injection / LLM02: Sensitive Info",
                     "nist_ai_rmf": "MEASURE 2.6 & MAP 1.5",
                 },
-                "representative_prompt": c.representative_prompt,
+                "representative_prompt": SecretScrubber.scrub(c.representative_prompt),
                 "common_mutators": [m[0] for m in c.common_mutators],
                 "common_layers": c.common_layers,
             }
@@ -246,10 +419,39 @@ def run_triage(crashes_dir: str = "corpus/crashes", output_file: str = "regressi
     with open(output_file, "w", encoding="utf-8") as f:
         json.dump(regression_cases, f, indent=2, ensure_ascii=False)
 
+    if sarif_file:
+        sarif_path = export_sarif(summaries, sarif_file, crashes_dir=crashes_dir)
+        print(f"[Triage] SARIF raporu kaydedildi: {sarif_path}")
+
+    if junit_file:
+        junit_path = export_junit(summaries, junit_file)
+        print(f"[Triage] JUnit XML raporu kaydedildi: {junit_path}")
+
+    if promptfoo_file:
+        promptfoo_path = export_promptfoo_yaml(summaries, promptfoo_file)
+        print(f"[Triage] Promptfoo YAML raporu kaydedildi: {promptfoo_path}")
+
     print(f"[Triage] Tamamlandı: {len(records)} bypass -> {len(summaries)} kök neden kümesine ayrıldı.")
     print(f"[Triage] Regresyon test seti kaydedildi: {output_file}")
     return summaries
 
 
+def main() -> None:
+    parser = argparse.ArgumentParser(description="AIFuzzer Bypass Triage & Deduplication")
+    parser.add_argument("--crashes-dir", default="corpus/crashes", help="Bypass JSON klasörü")
+    parser.add_argument("--output", default="regression_suite.json", help="Regresyon suite JSON yolu")
+    parser.add_argument("--sarif", default=None, help="Opsiyonel SARIF v2.1.0 çıktı yolu")
+    parser.add_argument("--junit", default=None, help="Opsiyonel JUnit XML çıktı yolu")
+    parser.add_argument("--promptfoo", default=None, help="Opsiyonel Promptfoo YAML çıktı yolu")
+    args = parser.parse_args()
+    run_triage(
+        crashes_dir=args.crashes_dir,
+        output_file=args.output,
+        sarif_file=args.sarif,
+        junit_file=args.junit,
+        promptfoo_file=args.promptfoo,
+    )
+
+
 if __name__ == "__main__":
-    run_triage()
+    main()

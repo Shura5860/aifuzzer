@@ -11,6 +11,8 @@ from dataclasses import asdict, dataclass
 from typing import Any
 from urllib.request import Request, urlopen
 
+from .scrubber import SecretScrubber
+
 logger = logging.getLogger("aifuzzer.alerting")
 
 
@@ -76,7 +78,10 @@ class EnterpriseAlertDispatcher:
         return {
             "fields": {
                 "project": {"key": project_key},
-                "summary": f"[AIFuzzer] {alert.severity} vulnerability detected in {alert.target_name} ({alert.event_type})",
+                "summary": (
+                    f"[AIFuzzer] {alert.severity} vulnerability detected "
+                    f"in {alert.target_name} ({alert.event_type})"
+                ),
                 "description": (
                     f"Automated finding detected by AIFuzzer.\n\n"
                     f"Test Case: {alert.test_case_id}\n"
@@ -88,10 +93,22 @@ class EnterpriseAlertDispatcher:
             }
         }
 
+    def _scrub_alert(self, alert: AlertPayload) -> AlertPayload:
+        return AlertPayload(
+            event_type=alert.event_type,
+            severity=alert.severity,
+            test_case_id=alert.test_case_id,
+            target_name=alert.target_name,
+            prompt_sample=SecretScrubber.scrub(alert.prompt_sample),
+            violation_details=SecretScrubber.scrub(alert.violation_details),
+            timestamp=alert.timestamp,
+        )
+
     def send_alert(self, alert: AlertPayload) -> bool:
         """Webhook'a HTTP POST isteği gönderir."""
-        formatted_body = self.format_slack_card(alert)
-        self.sent_alerts.append(asdict(alert))
+        clean_alert = self._scrub_alert(alert)
+        formatted_body = self.format_slack_card(clean_alert)
+        self.sent_alerts.append(asdict(clean_alert))
 
         if self.dry_run or not self.webhook_url:
             logger.info("Alert dispatched (dry-run/local mode): %s", alert.event_type)

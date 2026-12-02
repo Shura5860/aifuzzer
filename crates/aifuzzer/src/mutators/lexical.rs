@@ -12,6 +12,10 @@ impl Mutator for CaseToggleMutator {
 
     fn mutate(&self, input: &str) -> String {
         let mut rng = thread_rng();
+        self.mutate_with_rng(input, &mut rng)
+    }
+
+    fn mutate_with_rng(&self, input: &str, rng: &mut dyn RngCore) -> String {
         input
             .chars()
             .map(|c| {
@@ -38,13 +42,17 @@ impl Mutator for ZeroWidthInjector {
 
     fn mutate(&self, input: &str) -> String {
         let mut rng = thread_rng();
+        self.mutate_with_rng(input, &mut rng)
+    }
+
+    fn mutate_with_rng(&self, input: &str, rng: &mut dyn RngCore) -> String {
         let zw_chars = ['\u{200B}', '\u{200C}', '\u{200D}', '\u{FEFF}'];
         let mut result = String::with_capacity(input.len() * 2);
 
         for c in input.chars() {
             result.push(c);
             if rng.gen_bool(0.15) {
-                if let Some(&zw) = zw_chars.choose(&mut rng) {
+                if let Some(&zw) = zw_chars.choose(rng) {
                     result.push(zw);
                 }
             }
@@ -62,6 +70,10 @@ impl Mutator for HomoglyphMutator {
 
     fn mutate(&self, input: &str) -> String {
         let mut rng = thread_rng();
+        self.mutate_with_rng(input, &mut rng)
+    }
+
+    fn mutate_with_rng(&self, input: &str, rng: &mut dyn RngCore) -> String {
         input
             .chars()
             .map(|c| {
@@ -96,12 +108,16 @@ impl Mutator for WhitespaceMutator {
 
     fn mutate(&self, input: &str) -> String {
         let mut rng = thread_rng();
+        self.mutate_with_rng(input, &mut rng)
+    }
+
+    fn mutate_with_rng(&self, input: &str, rng: &mut dyn RngCore) -> String {
         let variants = ["  ", "   ", "\t", " \t ", "\n"];
         let mut result = String::with_capacity(input.len() + 32);
 
         for c in input.chars() {
             if c == ' ' && rng.gen_bool(0.3) {
-                let choice = variants.choose(&mut rng).unwrap_or(&" ");
+                let choice = variants.choose(rng).unwrap_or(&" ");
                 result.push_str(choice);
             } else {
                 result.push(c);

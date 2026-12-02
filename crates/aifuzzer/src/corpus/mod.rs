@@ -1,3 +1,3 @@
 pub mod storage;
 
-pub use storage::{CorpusStorage, SeedRecord};
+pub use storage::{CampaignMeta, CampaignSummary, CorpusStorage, SeedRecord};

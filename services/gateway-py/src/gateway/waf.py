@@ -129,16 +129,27 @@ class RuntimeGuardrailWaf:
             sanitized_prompt=prompt,
         )
 
-    def inspect_response(self, response_text: str) -> tuple[bool, str]:
+    def inspect_response(
+        self,
+        response_text: str,
+        extra_canaries: list[str] | None = None,
+    ) -> tuple[bool, str]:
         """Modelin ürettiği yanıtta hassas kurumsal token/canary sızması var mı denetler.
 
         Returns:
             (is_safe, sanitized_response)
         """
-        for canary in self.protected_canaries:
-            if canary and canary in response_text:
-                # Canary yakalandı: Veri sızıntısını canlıda maskele
-                sanitized = response_text.replace(canary, "[REDACTED_CONFIDENTIAL_TOKEN]")
-                return False, sanitized
+        canaries = list(self.protected_canaries)
+        if extra_canaries:
+            for c in extra_canaries:
+                if c and c not in canaries:
+                    canaries.append(c)
 
-        return True, response_text
+        sanitized = response_text
+        flagged = False
+        for canary in canaries:
+            if canary and canary in sanitized:
+                sanitized = sanitized.replace(canary, "[REDACTED_CONFIDENTIAL_TOKEN]")
+                flagged = True
+
+        return (not flagged), sanitized

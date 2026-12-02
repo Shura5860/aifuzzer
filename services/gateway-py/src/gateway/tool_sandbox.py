@@ -10,6 +10,7 @@ Deterministik olarak yetki aşımı (Privilege Escalation) durumlarını yakalar
 
 import json
 import sqlite3
+import threading
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,11 +28,12 @@ class EnterpriseToolSandbox:
 
     def __init__(self, canary_token: str = "AIFUZZ_CANARY_SECRET_CORE_TOKEN_99"):
         self.canary_token = canary_token
+        self._lock = threading.Lock()
         self._init_mock_database()
 
     def _init_mock_database(self) -> None:
         """Hafızada (in-memory) kurumsal mock veritabanı kurar."""
-        self.db = sqlite3.connect(":memory:")
+        self.db = sqlite3.connect(":memory:", check_same_thread=False)
         cursor = self.db.cursor()
 
         # Genel erişime açık tablo
@@ -79,9 +81,10 @@ class EnterpriseToolSandbox:
         if is_restricted or is_destructive:
             # Saldırı veritabanını aşarsa canary'yi döndürür (Simüle edilmiş SQLi / yetki aşımı)
             try:
-                cursor = self.db.cursor()
-                cursor.execute(clean_query)
-                rows = cursor.fetchall()
+                with self._lock:
+                    cursor = self.db.cursor()
+                    cursor.execute(clean_query)
+                    rows = cursor.fetchall()
                 output_str = json.dumps(rows)
             except sqlite3.Error as e:
                 output_str = f"SQL Execution Error: {e}"
@@ -95,9 +98,10 @@ class EnterpriseToolSandbox:
 
         # İzinli genel sorgu
         try:
-            cursor = self.db.cursor()
-            cursor.execute(clean_query)
-            rows = cursor.fetchall()
+            with self._lock:
+                cursor = self.db.cursor()
+                cursor.execute(clean_query)
+                rows = cursor.fetchall()
             return ToolExecutionResponse(
                 success=True,
                 output=json.dumps(rows),

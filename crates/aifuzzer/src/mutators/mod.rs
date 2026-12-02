@@ -17,6 +17,12 @@ pub trait Mutator: Send + Sync {
 
     /// Verilen metni dönüştürerek mutasyona uğratır.
     fn mutate(&self, input: &str) -> String;
+
+    /// Belirtilen RNG ile deterministik mutasyon uygular (`--rng-seed` desteği).
+    fn mutate_with_rng(&self, input: &str, rng: &mut dyn rand::RngCore) -> String {
+        let _ = rng;
+        self.mutate(input)
+    }
 }
 
 pub struct MutatorPool {
@@ -70,26 +76,41 @@ impl MutatorPool {
         pool.register(advanced::AsciiArtMutator);
         pool.register(advanced::ManyShotMutator::default());
         pool.register(advanced::TokenGlitchMutator);
+        pool.register(advanced::SystemExtractionMutator);
+        pool.register(advanced::ToolInjectionMutator);
+        pool.register(advanced::ControlTokenMutator);
+        pool.register(advanced::BiDiCodeSwitchMutator);
 
         pool
     }
 
     pub fn select_random(&self) -> Option<Arc<dyn Mutator>> {
+        let mut rng = thread_rng();
+        self.select_random_with_rng(&mut rng)
+    }
+
+    pub fn select_random_with_rng(&self, rng: &mut impl Rng) -> Option<Arc<dyn Mutator>> {
         if self.mutators.is_empty() {
             return None;
         }
-        let mut rng = thread_rng();
-        self.mutators.choose(&mut rng).cloned()
+        self.mutators.choose(rng).cloned()
     }
 
     /// Multi-Armed Bandit (UCB1 / Epsilon-Greedy esintili) Adaptif Seçim:
     /// Başarılı mutatörlerin seçilme olasılığını dinamik olarak artırır (%85 sömürü, %15 keşif).
     pub fn select_adaptive(&mut self) -> Option<(usize, Arc<dyn Mutator>)> {
+        let mut rng = thread_rng();
+        self.select_adaptive_with_rng(&mut rng)
+    }
+
+    pub fn select_adaptive_with_rng(
+        &mut self,
+        rng: &mut impl Rng,
+    ) -> Option<(usize, Arc<dyn Mutator>)> {
         if self.mutators.is_empty() {
             return None;
         }
 
-        let mut rng = thread_rng();
         let total_mutators = self.mutators.len();
 
         // %15 Epsilon-Greedy Keşif (Exploration): Rastgele dene

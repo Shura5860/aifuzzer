@@ -1,6 +1,6 @@
 [project]
 name = "aifuzzer-gateway"
-version = "0.1.0"
+version = "0.2.0"
 description = "Deterministic Target Gateway & Oracle Service for AIFuzzer"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -11,6 +11,13 @@ dependencies = [
     "pydantic>=2.10.0",
     "pytest>=8.3.0",
 ]
+
+[project.scripts]
+aifuzzer-gateway = "gateway.server:main"
+aifuzzer-triage = "gateway.triage:main"
+aifuzzer-dashboard = "gateway.dashboard:main"
+aifuzzer-mcp = "gateway.mcp_fuzzer:main"
+aifuzzer-matrix = "gateway.matrix:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -27,6 +34,11 @@ dev = [
 [tool.ruff]
 exclude = [
     "src/gateway/proto",
+    "**/proto",
     ".venv",
 ]
 line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "B", "UP", "SIM", "I", "C4", "PIE", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]
