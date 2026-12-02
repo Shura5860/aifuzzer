@@ -1,9 +1,9 @@
 # All-in-one AIFuzzer container: Rust CLI + Python Target Gateway & Built-in Seed Packs
-FROM rust:1.85-slim-bookworm AS rust-builder
+FROM rust:1-slim-bookworm AS rust-builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends protobuf-compiler pkg-config && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.lock* README.md ./
 COPY proto ./proto
 COPY corpus ./corpus
 COPY crates ./crates
