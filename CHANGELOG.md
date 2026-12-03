@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-03
+
+### Added
+- **Desktop Workbench (`apps/desktop`):** Cross-platform Tauri v2 + React + TypeScript desktop app with a tonal dark workbench UI, 6 views (`Run`, `Findings`, `Coverage`, `Replay`, `Reports`, `Profiles`), Master-Detail finding/PoC drawer, and EN/TR language toggle.
+- **Local Model Auto-Discovery:** Automatic detection for running Ollama instances (`/api/tags`), local OpenAI-compatible servers (`/v1/models` on ports `18080`, `1234`, `8000`), and local `.gguf` weights (`discovery.rs`).
+- **Cross-Platform Desktop Release Pipeline:** Automated `.deb`/`.AppImage` (Linux), `.dmg` (macOS), and `.msi`/`.exe` (Windows) installer builds in `.github/workflows/release.yml`, plus Windows/macOS/Linux path & icon compatibility.
+- **Documentation & Visuals:** Rewrote `README.md`, extracted Turkish documentation to `docs/README.tr.md`, and added `docs/assets/desktop-workbench.png`.
+
+### Fixed
+- Lowercased `github.repository_owner` before GHCR Docker tagging and fixed `Dockerfile` `Cargo.lock*` / `README.md` copy for clean CI builds.
+
 ## [0.2.0] - 2026-12-01
 
 ### Added

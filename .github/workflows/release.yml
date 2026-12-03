@@ -111,3 +111,45 @@ jobs:
           tags: |
             ghcr.io/${{ steps.meta.outputs.owner }}/aifuzzer:${{ github.ref_name }}
             ghcr.io/${{ steps.meta.outputs.owner }}/aifuzzer:latest
+
+  build-desktop:
+    name: Desktop App (${{ matrix.platform }})
+    needs: build-binaries
+    runs-on: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ubuntu-22.04, macos-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux Tauri dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Install desktop frontend dependencies
+        run: npm --prefix apps/desktop ci
+
+      - name: Build and upload desktop installers
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/desktop
+          tagName: ${{ github.ref_name }}
+          releaseName: 'aifuzzer ${{ github.ref_name }}'
+          releaseDraft: false
+          prerelease: false

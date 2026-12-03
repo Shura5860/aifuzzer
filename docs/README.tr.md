@@ -8,6 +8,8 @@ LLM'ler, yapay zeka ajanları ve MCP sunucuları için kapsama dayalı (coverage
 
 [English](../README.md) · [Türkçe](README.tr.md)
 
+![aifuzzer Masaüstü Arayüzü](assets/desktop-workbench.png)
+
 ## Neden `aifuzzer`?
 
 Statik prompt listeleri kısa sürede eskir; hakem model ("LLM-as-a-judge") kullanan kontroller ise CI/CD içinde tekrar üretilmesi zor, gürültülü sonuçlar verir. `aifuzzer`, klasik kapsam güdümlü fuzzing mekaniklerini (MAP-Elites, Multi-Armed Bandit çizelgeleme ve Zeller Delta Debugging) doğrudan model ve ajan sınırlarına uygular:
@@ -40,6 +42,12 @@ Kaynaktan derleme (Rust 1.80+, Python 3.11+, `protoc` ve `uv` gerektirir):
 
 ```bash
 make proto && make build
+```
+
+Masaüstü uygulaması (Tauri v2 arayüzü, isteğe bağlı):
+
+```bash
+cd apps/desktop && npm install && npm run tauri dev
 ```
 
 ### Kampanya çalıştırma
@@ -207,6 +215,7 @@ make proto  # proto/fuzzer.proto dosyasından Python protobuf kodlarını üret
 .
 ├── crates/aifuzzer/       # Rust CLI, çizelgeleyici, MAP-Elites, mutatörler, DDmin, SQLite
 ├── services/gateway-py/   # gRPC sunucusu, adaptörler, deterministik oracle, PAIR, MCP, triage, dashboard
+├── apps/desktop/          # Tauri v2 masaüstü arayüzü (React + TypeScript + Rust arka uç)
 ├── proto/fuzzer.proto     # Ortak gRPC / Protobuf şeması
 ├── corpus/                # Tohum paketleri (110 prompt), yakalanan crash'ler, küçültülmüş PoC'ler
 ├── arena/                 # Arena çalıştırma yardımcıları

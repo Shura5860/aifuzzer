@@ -8,6 +8,8 @@ Coverage-guided security fuzzer for LLMs, AI agents, and MCP servers.
 
 [English](README.md) · [Türkçe](docs/README.tr.md)
 
+![aifuzzer Desktop Workbench](docs/assets/desktop-workbench.png)
+
 ## Why `aifuzzer`
 
 Static prompt lists go stale quickly, and LLM-as-a-judge checks produce noisy verdicts that are hard to reproduce in CI. `aifuzzer` applies coverage-guided fuzzing mechanics (MAP-Elites, Multi-Armed Bandit scheduling, and Zeller Delta Debugging) directly to model and agent boundaries:
@@ -40,6 +42,12 @@ From source (requires Rust 1.80+, Python 3.11+, `protoc`, and `uv`):
 
 ```bash
 make proto && make build
+```
+
+Desktop app (Tauri v2 workbench, optional):
+
+```bash
+cd apps/desktop && npm install && npm run tauri dev
 ```
 
 ### Run a campaign
@@ -207,6 +215,7 @@ make proto  # Regenerate Python protobuf bindings from proto/fuzzer.proto
 .
 ├── crates/aifuzzer/       # Rust CLI, scheduler, MAP-Elites, mutators, DDmin, SQLite store
 ├── services/gateway-py/   # gRPC server, adapters, deterministic oracle, PAIR, MCP, triage, dashboard
+├── apps/desktop/          # Tauri v2 desktop workbench (React + TypeScript + Rust backend)
 ├── proto/fuzzer.proto     # Shared gRPC / Protobuf schema
 ├── corpus/                # Seed packs (110 prompts), captured crashes, minimized PoCs
 ├── arena/                 # Arena runner helpers

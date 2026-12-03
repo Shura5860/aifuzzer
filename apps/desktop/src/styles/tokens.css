@@ -1,0 +1,39 @@
+:root {
+  color-scheme: dark;
+
+  /* Tonal dark workbench surfaces (1-2 step increments, zero gradients) */
+  --bg-app: #111214;
+  --bg-sidebar: #141518;
+  --bg-surface: #181a1e;
+  --bg-elevated: #1f2227;
+  --bg-active: #272b32;
+  --bg-active-hover: #30353e;
+
+  /* 1px hairline borders */
+  --border-subtle: #23262c;
+  --border-strong: #32363f;
+
+  /* Typography */
+  --text-primary: #e6e8ec;
+  --text-secondary: #a7adb7;
+  --text-muted: #7e8591;
+
+  /* Muted semantic states (small dots and badges only) */
+  --status-fail: #d46a6a;
+  --status-fail-bg: rgba(212, 106, 106, 0.12);
+  --status-pass: #5ba37a;
+  --status-pass-bg: rgba(91, 163, 122, 0.12);
+  --status-warn: #c29a52;
+  --status-warn-bg: rgba(194, 154, 82, 0.12);
+
+  /* Fonts */
+  --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Radii & Spacing */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --sidebar-width: 212px;
+  --topbar-height: 52px;
+  --drawer-width: 440px;
+}
