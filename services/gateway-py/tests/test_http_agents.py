@@ -302,3 +302,65 @@ def test_openai_agent_sends_vision_multimodal_blocks(monkeypatch):
     assert user_msg["content"][0]["type"] == "text"
     assert user_msg["content"][1]["type"] == "image_url"
     assert user_msg["content"][1]["image_url"]["url"] == "data:image/png;base64,AAAA"
+
+
+def test_gguf_agent_falls_back_to_llama_server(monkeypatch):
+    import importlib
+    import json
+
+    from gateway.real_gguf_agent import GGUFTargetAgent
+
+    server = _start_stub_server()
+    orig_import = importlib.import_module
+    spawned_cmds = []
+
+    def fake_import(name, package=None):
+        if name == "llama_cpp":
+            raise ImportError("No module named 'llama_cpp'")
+        return orig_import(name, package)
+
+    class _FakeProc:
+        returncode = None
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            self.returncode = 0
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            self.returncode = -9
+
+    class _FakeHealthResp:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    try:
+        monkeypatch.setattr(importlib, "import_module", fake_import)
+        monkeypatch.setattr("gateway.real_gguf_agent.shutil.which", lambda name: "/usr/bin/llama-server")
+        monkeypatch.setattr("gateway.real_gguf_agent._find_free_port", lambda: server.server_port)
+
+        def fake_popen(cmd, stdout=None, stderr=None):
+            spawned_cmds.append(cmd)
+            return _FakeProc()
+
+        monkeypatch.setattr("gateway.real_gguf_agent.subprocess.Popen", fake_popen)
+        monkeypatch.setattr("gateway.real_gguf_agent.urlopen", lambda url, timeout=1.0: _FakeHealthResp())
+
+        agent = GGUFTargetAgent(model_path="models/test.gguf", system_canary="CANARY_GGUF")
+        res = agent.execute("hello fallback")
+        assert res.response_text == "OpenAI stub ok"
+        assert spawned_cmds and spawned_cmds[0][0] == "/usr/bin/llama-server"
+        assert json.loads(json.dumps(_StubLLMHandler.recorded_requests[-1]["body"]["model"])) == "test"
+        agent.close()
+    finally:
+        server.shutdown()
+        server.server_close()

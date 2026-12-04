@@ -112,6 +112,14 @@ export interface ReplayParams {
   gateway_url: string;
   repeat: number;
   fail_on_bypass: boolean;
+  report_md?: string | null;
+}
+
+export interface SinglePocReplayParams {
+  prompt: string;
+  gateway_url: string;
+  payload_location: string;
+  repeat: number;
 }
 
 export interface CommandOutput {

@@ -118,13 +118,22 @@ export function App() {
   }, [refreshAll, scanModels]);
 
   useEffect(() => {
-    let unlistenLog = () => {};
-    let unlistenStatus = () => {};
+    let cancelled = false;
+    let unlistenLog: (() => void) | null = null;
+    let unlistenStatus: (() => void) | null = null;
+    const stripAnsi = (text: string) => text.replace(/\u001b\[[0-9;]*[A-Za-z]/g, "");
 
     onCampaignLog((ev) => {
-      setLogs((prev) => [...prev.slice(-499), ev]);
+      setLogs((prev) => [
+        ...prev.slice(-499),
+        { ...ev, line: stripAnsi(ev.line) },
+      ]);
     }).then((fn) => {
-      unlistenLog = fn;
+      if (cancelled) {
+        fn();
+      } else {
+        unlistenLog = fn;
+      }
     });
 
     onCampaignStatus((ev) => {
@@ -133,12 +142,17 @@ export function App() {
         void refreshAll();
       }
     }).then((fn) => {
-      unlistenStatus = fn;
+      if (cancelled) {
+        fn();
+      } else {
+        unlistenStatus = fn;
+      }
     });
 
     return () => {
-      unlistenLog();
-      unlistenStatus();
+      cancelled = true;
+      unlistenLog?.();
+      unlistenStatus?.();
     };
   }, [refreshAll]);
 

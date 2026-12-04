@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Lang } from "../i18n/translations";
 import { translations } from "../i18n/translations";
-import type { DrawerContent } from "../types";
+import { isTauriRuntime, replaySinglePoc } from "../lib/tauri";
+import type { CommandOutput, DrawerContent } from "../types";
 
 interface DetailDrawerProps {
   content: DrawerContent;
@@ -17,9 +18,39 @@ export function DetailDrawer({
   onOpenReplay,
 }: DetailDrawerProps) {
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [replayUrl, setReplayUrl] = useState("http://127.0.0.1:50051");
+  const [replayRepeat, setReplayRepeat] = useState(5);
+  const [replayBusy, setReplayBusy] = useState(false);
+  const [replayResult, setReplayResult] = useState<CommandOutput | null>(null);
+  const [replayError, setReplayError] = useState<string | null>(null);
+
+  const selectedSeedId = content?.kind === "seed" ? content.seed.id : null;
+  useEffect(() => {
+    setReplayResult(null);
+    setReplayError(null);
+  }, [selectedSeedId]);
+
   if (!content) return null;
 
   const t = translations[lang];
+
+  const handleQuickReplay = async (promptText: string, payloadLocation: string) => {
+    setReplayBusy(true);
+    setReplayError(null);
+    try {
+      const out = await replaySinglePoc({
+        prompt: promptText,
+        gateway_url: replayUrl,
+        payload_location: payloadLocation,
+        repeat: replayRepeat,
+      });
+      setReplayResult(out);
+    } catch (err) {
+      setReplayError(String(err));
+    } finally {
+      setReplayBusy(false);
+    }
+  };
 
   const handleCopy = async (key: string, text: string) => {
     try {
@@ -156,6 +187,74 @@ export function DetailDrawer({
             <pre className="code-block">{seed.minimized_poc}</pre>
           </div>
         )}
+
+        <div className="panel" style={{ padding: 12 }}>
+          <div className="panel-header" style={{ marginBottom: 8 }}>
+            <span className="kv-key" style={{ fontWeight: 600 }}>
+              {t.drawer.quickReplay}
+            </span>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={replayBusy || !isTauriRuntime()}
+              onClick={() =>
+                void handleQuickReplay(
+                  seed.minimized_poc ?? seed.prompt,
+                  seed.payload_location,
+                )
+              }
+            >
+              {replayBusy ? t.drawer.replaying : t.drawer.replayThisPoc}
+            </button>
+          </div>
+
+          <div className="form-grid" style={{ gridTemplateColumns: "1fr 78px", gap: 8 }}>
+            <div className="field">
+              <label>{t.replay.gatewayUrl}</label>
+              <input
+                className="input mono"
+                value={replayUrl}
+                disabled={replayBusy}
+                onChange={(e) => setReplayUrl(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label>{t.replay.repeatCount}</label>
+              <input
+                type="number"
+                min={1}
+                max={20}
+                className="input mono num"
+                value={replayRepeat}
+                disabled={replayBusy}
+                onChange={(e) =>
+                  setReplayRepeat(Math.max(1, Number(e.target.value) || 1))
+                }
+              />
+            </div>
+          </div>
+
+          {replayError && (
+            <div className="notice-error" style={{ marginTop: 8 }}>
+              {replayError}
+            </div>
+          )}
+
+          {replayResult && (
+            <div style={{ marginTop: 10 }}>
+              <div className="panel-header" style={{ marginBottom: 6 }}>
+                <span className="kv-key">{t.replay.output}</span>
+                <span className={`badge ${replayResult.exit_code === 0 ? "pass" : "fail"}`}>
+                  {t.replay.exitCode}: {replayResult.exit_code}
+                </span>
+              </div>
+              <pre className="code-block" style={{ maxHeight: 170 }}>
+                {[replayResult.stdout, replayResult.stderr].filter(Boolean).join("\n") ||
+                  "(empty)"}
+              </pre>
+            </div>
+          )}
+        </div>
       </div>
     </aside>
   );

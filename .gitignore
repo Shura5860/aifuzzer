@@ -32,6 +32,8 @@ htmlcov/
 *.pdf
 *.sarif
 *_junit.xml
+*-junit.xml
+.aifuzzer_profiles.json
 gemma3_4b.xml
 /aifuzzer_report.md
 /regression_suite*.json

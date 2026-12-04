@@ -6,6 +6,7 @@ version = "0.2.1"
 description = "Desktop workbench for AIFuzzer"
 authors = ["İbrahim Kalaycı <ibrahimval60@gmail.com>"]
 edition = "2021"
+license = "Apache-2.0"
 
 [lib]
 name = "aifuzzer_desktop_lib"

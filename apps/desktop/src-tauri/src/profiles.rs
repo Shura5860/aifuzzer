@@ -26,14 +26,16 @@ pub fn load_profiles(workspace: &Path) -> Result<Vec<TargetProfile>, String> {
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let raw = fs::read_to_string(&path)
-        .map_err(|e| format!("Failed to read profiles: {e}"))?;
-    let parsed: Vec<TargetProfile> = serde_json::from_str(&raw)
-        .map_err(|e| format!("Failed to parse profiles JSON: {e}"))?;
+    let raw = fs::read_to_string(&path).map_err(|e| format!("Failed to read profiles: {e}"))?;
+    let parsed: Vec<TargetProfile> =
+        serde_json::from_str(&raw).map_err(|e| format!("Failed to parse profiles JSON: {e}"))?;
     Ok(parsed)
 }
 
-pub fn save_profile(workspace: &Path, mut profile: TargetProfile) -> Result<Vec<TargetProfile>, String> {
+pub fn save_profile(
+    workspace: &Path,
+    mut profile: TargetProfile,
+) -> Result<Vec<TargetProfile>, String> {
     let mut list = load_profiles(workspace)?;
     if profile.id.trim().is_empty() {
         profile.id = uuid::Uuid::new_v4().to_string();

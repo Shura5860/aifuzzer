@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -27,7 +30,8 @@ def load_probe_plugins(plugin_dir: str | Path) -> list[ProbePlugin]:
     for path in sorted(root.glob("*.json")):
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
+            logger.warning("Skipping malformed or unreadable probe plugin '%s': %s", path, exc)
             continue
 
         if isinstance(raw, list):

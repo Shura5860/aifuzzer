@@ -14,7 +14,8 @@ export function ReplayView({ lang, defaultDbPath }: ReplayViewProps) {
 
   const [suitePath, setSuitePath] = useState("regression_suite.json");
   const [gatewayUrl, setGatewayUrl] = useState("http://127.0.0.1:50051");
-  const [repeat, setRepeat] = useState(3);
+  const [repeat, setRepeat] = useState(5);
+  const [reportMd, setReportMd] = useState("");
   const [failOnBypass, setFailOnBypass] = useState(true);
   const [replayBusy, setReplayBusy] = useState(false);
   const [replayResult, setReplayResult] = useState<CommandOutput | null>(null);
@@ -36,6 +37,7 @@ export function ReplayView({ lang, defaultDbPath }: ReplayViewProps) {
         gateway_url: gatewayUrl,
         repeat,
         fail_on_bypass: failOnBypass,
+        report_md: reportMd.trim() ? reportMd.trim() : null,
       });
       setReplayResult(out);
     } catch (err) {
@@ -104,6 +106,16 @@ export function ReplayView({ lang, defaultDbPath }: ReplayViewProps) {
                 className="input mono num"
                 value={repeat}
                 onChange={(e) => setRepeat(Math.max(1, Number(e.target.value) || 1))}
+              />
+            </div>
+
+            <div className="field">
+              <label>{t.replay.reportMdPath}</label>
+              <input
+                className="input mono"
+                value={reportMd}
+                placeholder={t.replay.retestReportPlaceholder}
+                onChange={(e) => setReportMd(e.target.value)}
               />
             </div>
           </div>

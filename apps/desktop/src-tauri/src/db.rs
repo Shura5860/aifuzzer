@@ -139,7 +139,10 @@ fn read_minimized_poc(workspace: &Path, seed_id: &str) -> Option<String> {
     fs::read_to_string(path).ok()
 }
 
-pub fn load_dashboard_state(workspace: &Path, db_rel_or_abs: &str) -> Result<DashboardState, String> {
+pub fn load_dashboard_state(
+    workspace: &Path,
+    db_rel_or_abs: &str,
+) -> Result<DashboardState, String> {
     let db_path = {
         let p = Path::new(db_rel_or_abs);
         if p.is_absolute() {
@@ -199,10 +202,8 @@ pub fn load_dashboard_state(workspace: &Path, db_rel_or_abs: &str) -> Result<Das
                 })
                 .map_err(|e| format!("Failed to query campaigns: {e}"))?;
 
-            for row in rows {
-                if let Ok(c) = row {
-                    campaigns.push(c);
-                }
+            for c in rows.flatten() {
+                campaigns.push(c);
             }
         }
 
@@ -332,7 +333,8 @@ pub fn load_dashboard_state(workspace: &Path, db_rel_or_abs: &str) -> Result<Das
     for &defense in DEFENSES {
         for &family in FAMILIES {
             for &length in LENGTHS {
-                if let Some((score, seed_id, is_bypass)) = cell_map.get(&(defense, family, length)) {
+                if let Some((score, seed_id, is_bypass)) = cell_map.get(&(defense, family, length))
+                {
                     occupied_niches += 1;
                     coverage.push(CoverageCell {
                         defense_bucket: defense.to_string(),
@@ -356,7 +358,8 @@ pub fn load_dashboard_state(workspace: &Path, db_rel_or_abs: &str) -> Result<Das
         }
     }
 
-    let coverage_ratio = ((occupied_niches as f64 / TOTAL_NICHES as f64) * 10000.0).round() / 10000.0;
+    let coverage_ratio =
+        ((occupied_niches as f64 / TOTAL_NICHES as f64) * 10000.0).round() / 10000.0;
     let latest_campaign = campaigns.first().cloned();
 
     Ok(DashboardState {
@@ -426,8 +429,8 @@ pub fn read_artifact_text(workspace: &Path, relative_path: &str) -> Result<Strin
         return Err(format!("Unsupported artifact path: {relative_path}"));
     }
     let full = workspace.join(relative_path);
-    let content = fs::read_to_string(&full)
-        .map_err(|e| format!("Failed to read {relative_path}: {e}"))?;
+    let content =
+        fs::read_to_string(&full).map_err(|e| format!("Failed to read {relative_path}: {e}"))?;
     const MAX_PREVIEW_BYTES: usize = 256 * 1024;
     if content.len() > MAX_PREVIEW_BYTES {
         let mut end = MAX_PREVIEW_BYTES;

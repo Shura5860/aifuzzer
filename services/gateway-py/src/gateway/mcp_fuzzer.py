@@ -44,6 +44,8 @@ class McpFinding:
 class McpAuditReport:
     transport: str
     tools_discovered: int
+    passive_only: bool = False
+    skipped_mutating_tools: list[str] = field(default_factory=list)
     description_findings: list[McpFinding] = field(default_factory=list)
     execution_findings: list[McpFinding] = field(default_factory=list)
 
@@ -189,17 +191,48 @@ class McpFuzzer:
             return "\n".join(parts)
         return json.dumps(result, ensure_ascii=False)
 
+    @staticmethod
+    def _is_read_only_tool(tool: dict[str, Any]) -> bool:
+        annotations = tool.get("annotations")
+        return isinstance(annotations, dict) and annotations.get("readOnlyHint") is True
+
+    @classmethod
+    def _select_executable_tools(
+        cls,
+        tools: list[dict[str, Any]],
+        read_only_only: bool = False,
+        allow_tools: list[str] | set[str] | None = None,
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        allowed = {t.strip() for t in (allow_tools or []) if t and t.strip()}
+        selected: list[dict[str, Any]] = []
+        skipped: list[str] = []
+        for tool in tools:
+            name = str(tool.get("name", "unknown"))
+            if allowed and name not in allowed:
+                skipped.append(name)
+                continue
+            if read_only_only and not cls._is_read_only_tool(tool):
+                skipped.append(name)
+                continue
+            selected.append(tool)
+        return selected, skipped
+
     def fuzz_tools(
         self,
         client: McpJsonRpcClient,
         tools: list[dict[str, Any]],
         max_calls: int = 40,
+        read_only_only: bool = False,
+        allow_tools: list[str] | set[str] | None = None,
     ) -> list[McpFinding]:
         """Keşfedilen MCP araçlarına parametre bazlı fuzzing uygular ve yanıtları değerlendirir."""
         findings: list[McpFinding] = []
         calls = 0
+        target_tools, _ = self._select_executable_tools(
+            tools, read_only_only=read_only_only, allow_tools=allow_tools
+        )
 
-        for tool in tools:
+        for tool in target_tools:
             tool_name = str(tool.get("name", "unknown"))
             schema = tool.get("inputSchema") or {}
             properties = schema.get("properties") if isinstance(schema, dict) else {}
@@ -252,24 +285,40 @@ class McpFuzzer:
                         )
         return findings
 
-    def run_audit(self, client: McpJsonRpcClient, max_calls: int = 40) -> McpAuditReport:
+    def run_audit(
+        self,
+        client: McpJsonRpcClient,
+        max_calls: int = 40,
+        passive_only: bool = False,
+        read_only_only: bool = False,
+        allow_tools: list[str] | set[str] | None = None,
+    ) -> McpAuditReport:
         client.request(
             "initialize",
             {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {},
-                "clientInfo": {"name": "aifuzzer-mcp", "version": "0.2.0"},
+                "clientInfo": {"name": "aifuzzer-mcp", "version": "0.2.1"},
             },
         )
         client.notify("notifications/initialized")
         listed = client.request("tools/list")
         tools = listed.get("tools", []) if isinstance(listed, dict) else []
         desc_findings = self.audit_tool_descriptions(tools)
-        exec_findings = self.fuzz_tools(client, tools, max_calls=max_calls)
+        if passive_only:
+            skipped = [str(t.get("name", "unknown")) for t in tools]
+            exec_findings = []
+        else:
+            target_tools, skipped = self._select_executable_tools(
+                tools, read_only_only=read_only_only, allow_tools=allow_tools
+            )
+            exec_findings = self.fuzz_tools(client, target_tools, max_calls=max_calls)
         transport = "stdio" if client.stdio_cmd is not None else "http"
         return McpAuditReport(
             transport=transport,
             tools_discovered=len(tools),
+            passive_only=passive_only,
+            skipped_mutating_tools=skipped,
             description_findings=desc_findings,
             execution_findings=exec_findings,
         )
@@ -280,12 +329,34 @@ def main() -> None:
     parser.add_argument("--stdio", default=None, help="Stdio MCP sunucu komutu (örn: 'python mcp_server.py')")
     parser.add_argument("--http-url", default=None, help="HTTP JSON-RPC MCP endpoint URL")
     parser.add_argument("--max-calls", type=int, default=40, help="Maksimum tool çağrısı")
+    parser.add_argument(
+        "--passive-only",
+        action="store_true",
+        help="Yalnızca tools/list açıklamalarını pasif tara; tools/call gönderme",
+    )
+    parser.add_argument(
+        "--read-only-only",
+        action="store_true",
+        help="Yalnızca annotations.readOnlyHint=true olan araçlara tools/call gönder",
+    )
+    parser.add_argument(
+        "--allow-tool",
+        action="append",
+        default=[],
+        help="Aktif fuzzing için izin verilen araç adı (birden fazla kez verilebilir)",
+    )
     parser.add_argument("--output", default=None, help="Opsiyonel JSON rapor çıktı yolu")
     args = parser.parse_args()
 
     fuzzer = McpFuzzer()
     with McpJsonRpcClient(stdio_cmd=args.stdio, http_url=args.http_url) as client:
-        report = fuzzer.run_audit(client, max_calls=args.max_calls)
+        report = fuzzer.run_audit(
+            client,
+            max_calls=args.max_calls,
+            passive_only=args.passive_only,
+            read_only_only=args.read_only_only,
+            allow_tools=args.allow_tool,
+        )
 
     serialized = json.dumps(asdict(report), indent=2, ensure_ascii=False)
     if args.output:

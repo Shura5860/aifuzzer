@@ -9,6 +9,7 @@ import type {
   DiscoveredTarget,
   ReplayParams,
   RunCampaignParams,
+  SinglePocReplayParams,
   TargetProfile,
   WorkspaceInfo,
 } from "../types";
@@ -90,6 +91,12 @@ export async function getCampaignRunning(): Promise<boolean> {
 
 export async function runReplay(params: ReplayParams): Promise<CommandOutput> {
   return invoke<CommandOutput>("run_replay", { params });
+}
+
+export async function replaySinglePoc(
+  params: SinglePocReplayParams,
+): Promise<CommandOutput> {
+  return invoke<CommandOutput>("replay_single_poc", { params });
 }
 
 export async function runDiff(

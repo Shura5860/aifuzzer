@@ -8,7 +8,7 @@ use discovery::DiscoveredTarget;
 use profiles::TargetProfile;
 use runner::{
     detect_workspace_root, resolve_aifuzzer_cmd, CommandOutput, ReplayParams, RunCampaignParams,
-    RunnerState, WorkspaceInfo,
+    RunnerState, SinglePocReplayParams, WorkspaceInfo,
 };
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, State};
@@ -77,10 +77,7 @@ fn save_profile(
 }
 
 #[tauri::command]
-fn delete_profile(
-    state: State<'_, RunnerState>,
-    id: String,
-) -> Result<Vec<TargetProfile>, String> {
+fn delete_profile(state: State<'_, RunnerState>, id: String) -> Result<Vec<TargetProfile>, String> {
     let ws = state
         .workspace_dir
         .lock()
@@ -118,6 +115,21 @@ async fn run_replay(
         .map_err(|_| "Workspace lock poisoned".to_string())?
         .clone();
     tauri::async_runtime::spawn_blocking(move || runner::run_replay(&ws, params))
+        .await
+        .map_err(|e| format!("Task join error: {e}"))?
+}
+
+#[tauri::command]
+async fn replay_single_poc(
+    state: State<'_, RunnerState>,
+    params: SinglePocReplayParams,
+) -> Result<CommandOutput, String> {
+    let ws = state
+        .workspace_dir
+        .lock()
+        .map_err(|_| "Workspace lock poisoned".to_string())?
+        .clone();
+    tauri::async_runtime::spawn_blocking(move || runner::run_single_poc_replay(&ws, params))
         .await
         .map_err(|e| format!("Task join error: {e}"))?
 }
@@ -167,10 +179,7 @@ fn list_artifacts(state: State<'_, RunnerState>) -> Result<Vec<ArtifactInfo>, St
 }
 
 #[tauri::command]
-fn read_artifact_text(
-    state: State<'_, RunnerState>,
-    path: String,
-) -> Result<String, String> {
+fn read_artifact_text(state: State<'_, RunnerState>, path: String) -> Result<String, String> {
     let ws = state
         .workspace_dir
         .lock()
@@ -197,6 +206,7 @@ pub fn run() {
             stop_campaign,
             get_campaign_running,
             run_replay,
+            replay_single_poc,
             run_diff,
             run_triage,
             list_artifacts,

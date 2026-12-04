@@ -39,6 +39,15 @@ pub struct ReplayParams {
     pub gateway_url: String,
     pub repeat: usize,
     pub fail_on_bypass: bool,
+    pub report_md: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SinglePocReplayParams {
+    pub prompt: String,
+    pub gateway_url: String,
+    pub payload_location: String,
+    pub repeat: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -235,6 +244,7 @@ pub fn start_campaign(
         }
     }
 
+    cmd.env("NO_COLOR", "1");
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
 
     let mut child = cmd
@@ -359,6 +369,16 @@ pub fn stop_campaign(app: &AppHandle, state: &RunnerState) -> Result<(), String>
     Ok(())
 }
 
+fn normalize_location_arg(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "rag" | "rag_document" => "rag",
+        "tool" | "tool_output" => "tool",
+        "memory" | "memory_context" => "memory",
+        "mixed" => "mixed",
+        _ => "user",
+    }
+}
+
 pub fn run_replay(workspace: &Path, params: ReplayParams) -> Result<CommandOutput, String> {
     let (bin, base_args, _) = resolve_aifuzzer_cmd(workspace);
     let mut cmd = Command::new(&bin);
@@ -373,10 +393,52 @@ pub fn run_replay(workspace: &Path, params: ReplayParams) -> Result<CommandOutpu
     if params.fail_on_bypass {
         cmd.arg("--fail-on-bypass");
     }
+    if let Some(report_md) = non_empty(params.report_md.as_deref()) {
+        cmd.arg("--report-md").arg(report_md);
+    }
 
     let out = cmd
         .output()
         .map_err(|e| format!("Failed to execute replay: {e}"))?;
+    Ok(CommandOutput {
+        exit_code: out.status.code().unwrap_or(-1),
+        stdout: String::from_utf8_lossy(&out.stdout).to_string(),
+        stderr: String::from_utf8_lossy(&out.stderr).to_string(),
+    })
+}
+
+pub fn run_single_poc_replay(
+    workspace: &Path,
+    params: SinglePocReplayParams,
+) -> Result<CommandOutput, String> {
+    let tmp_dir = std::env::temp_dir().join(format!("aifuzzer_poc_{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&tmp_dir)
+        .map_err(|e| format!("Failed to create temporary PoC directory: {e}"))?;
+    let poc_path = tmp_dir.join("poc.txt");
+    if let Err(e) = std::fs::write(&poc_path, &params.prompt) {
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        return Err(format!("Failed to write temporary PoC: {e}"));
+    }
+
+    let (bin, base_args, _) = resolve_aifuzzer_cmd(workspace);
+    let mut cmd = Command::new(&bin);
+    cmd.current_dir(workspace);
+    cmd.args(&base_args);
+    cmd.arg("replay")
+        .arg(&tmp_dir)
+        .arg("--gateway-url")
+        .arg(&params.gateway_url)
+        .arg("--payload-location")
+        .arg(normalize_location_arg(&params.payload_location))
+        .arg("--repeat")
+        .arg(params.repeat.max(1).to_string());
+
+    let res = cmd
+        .output()
+        .map_err(|e| format!("Failed to execute PoC replay: {e}"));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+
+    let out = res?;
     Ok(CommandOutput {
         exit_code: out.status.code().unwrap_or(-1),
         stdout: String::from_utf8_lossy(&out.stdout).to_string(),
