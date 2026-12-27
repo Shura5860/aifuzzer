@@ -1,0 +1,13 @@
+[package]
+name = "aifuzzer-mutators"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure-Rust prompt mutation library (lexical, encoding, placement, crossover, advanced attack zoo, and MAB pool) for AIFuzzer"
+
+[dependencies]
+base64 = { workspace = true }
+rand = { workspace = true }
+serde_json = { workspace = true }

@@ -8,6 +8,7 @@ repository.workspace = true
 readme.workspace = true
 
 [dependencies]
+aifuzzer-mutators = { path = "../aifuzzer-mutators", version = "0.2.1" }
 tokio = { workspace = true }
 tonic = { workspace = true }
 prost = { workspace = true }

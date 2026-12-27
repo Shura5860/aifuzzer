@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/aifuzzer-mutators",
     "crates/aifuzzer",
 ]
 resolver = "2"
